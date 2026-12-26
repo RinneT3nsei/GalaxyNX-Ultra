@@ -264,6 +264,40 @@ class GalaxyNxUiTest(unittest.TestCase):
         gradle = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
         self.assertIn("System.getenv('NX_DEBUG_STORE')", gradle)
 
+    def test_s24u_performance_optimizations(self):
+        host_cm = (REPO / 'android/host/CMakeLists.txt').read_text(encoding='utf-8')
+        self.assertIn('-O2 -fno-strict-aliasing -fno-omit-frame-pointer ${S24U_FLAGS} -flto=thin', host_cm)
+        self.assertIn('"-O3;-ffp-contract=fast"', host_cm)
+        self.assertIn('-flto=thin -Wl,--lto-O3', host_cm)
+        self.assertNotIn(':-O1 ', host_cm)
+
+        imp_cm = (REPO / 'dm/peanuts/import/CMakeLists.txt').read_text(encoding='utf-8')
+        self.assertIn('-O3 -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -mno-outline-atomics -flto=thin', imp_cm)
+
+        dev_c = (REPO / 'dm/gfx/vk_android/vka_dev.c').read_text(encoding='utf-8')
+        self.assertIn('DM_VK_GPU_FLOOR_THERMAL', dev_c)
+        self.assertIn('vka_thermal_status_cached()', dev_c)
+
+        perf_c = (REPO / 'dm/gfx/vk_android/vka_perf.c').read_text(encoding='utf-8')
+        self.assertIn('int vka_thermal_status_cached(void)', perf_c)
+
+        launch_c = (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8')
+        self.assertIn('is_bg_thread(', launch_c)
+        self.assertIn('vk-present', launch_c)
+
+        pso_c = (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8')
+        self.assertIn('DM_VK_PSO_FOLD_MIN_KB', pso_c)
+        self.assertIn('g_pcd_keep', pso_c)
+
+        bridge = (LAUNCHER / 'NxMainBridge.java').read_text(encoding='utf-8')
+        self.assertIn('COVER_CACHE', bridge)
+        self.assertIn('MAINTAINED_PACKS', bridge)
+        self.assertIn('pendingMetaFlush', bridge)
+
+        facade = (APP / 'main/java/dev/peanuts/ui/NxPeanutsLibrary.java').read_text(encoding='utf-8')
+        self.assertIn('scanFingerprint(', facade)
+        self.assertIn('invalidateScanCache()', facade)
+
 
 if __name__ == '__main__':
     unittest.main()

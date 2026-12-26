@@ -40,6 +40,8 @@ public final class NxPeanutsLibrary {
     private static final Object SCAN_LOCK = new Object();
     private static final Map<String, LibraryScanner.Title> CACHE = new ConcurrentHashMap<>();
     private static final Set<String> LISTED_PATHS = ConcurrentHashMap.newKeySet();
+    private static volatile String lastScanFingerprint;
+    private static volatile List<ScannedTitle> lastScanResult;
     private static volatile Runnable hostChanged;
 
     private NxPeanutsLibrary() {}
@@ -88,8 +90,15 @@ public final class NxPeanutsLibrary {
     }
 
     static void notifyHost() {
+        invalidateScanCache();
         Runnable r = hostChanged;
         if (r != null) UI.post(r);
+    }
+
+    /** Clears the directory-fingerprint library scan cache so the next load rescans disk immediately. */
+    public static void invalidateScanCache() {
+        lastScanFingerprint = null;
+        lastScanResult = null;
     }
 
     // ---- First-Run Setup State & Actions ----
@@ -219,11 +228,45 @@ public final class NxPeanutsLibrary {
     /**
      * Scans all configured Games & Updates/DLC folders via {@link LibraryScanner}, registers any
      * already-built READY titles into upstream's Game list so Launch works, extracts missing icons
-     * into {@code files/icons/<titleId>.png}, and returns all discovered titles.
+     * into {@code files/icons/<titleId>.png}, and returns all discovered titles. Uses a fast
+     * directory-mtime + entry-count fingerprint to avoid redundant disk decryption on UI refreshes.
      */
     public static List<ScannedTitle> scanSync(Context c) {
+        return scanSync(c, false);
+    }
+
+    public static List<ScannedTitle> scanSync(Context c, boolean force) {
         synchronized (SCAN_LOCK) {
-            return scanLocked(c);
+            if (!force && lastScanResult != null && lastScanFingerprint != null) {
+                String fp = scanFingerprint(c);
+                if (fp.equals(lastScanFingerprint)) {
+                    return new ArrayList<>(lastScanResult);
+                }
+            }
+            List<ScannedTitle> res = scanLocked(c);
+            lastScanFingerprint = scanFingerprint(c);
+            lastScanResult = new ArrayList<>(res);
+            return res;
+        }
+    }
+
+    private static String scanFingerprint(Context c) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("k=").append(PeanutsPrefs.hasKeys(c)).append(';');
+        sb.append("f=").append(PeanutsPrefs.hasFonts(c)).append(';');
+        sb.append("u=").append(Upstream.games(c).size()).append(';');
+        appendDirsFingerprint(sb, "r", PeanutsPrefs.roots(c));
+        appendDirsFingerprint(sb, "b", PeanutsPrefs.buildDirs(c));
+        return sb.toString();
+    }
+
+    private static void appendDirsFingerprint(StringBuilder sb, String tag, List<String> dirs) {
+        sb.append(tag).append('=');
+        if (dirs == null) return;
+        for (String p : dirs) {
+            File d = new File(p);
+            String[] names = d.isDirectory() ? d.list() : null;
+            sb.append(p).append(':').append(d.lastModified()).append(':').append(names == null ? -1 : names.length).append('|');
         }
     }
 

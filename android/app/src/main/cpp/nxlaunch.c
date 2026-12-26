@@ -663,34 +663,42 @@ static long cpu_max_khz(int c) {
     FILE *f = fopen(path, "r"); long v = 0; if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
     return v;
 }
+static int is_bg_thread(const char *name) {
+    return !strncmp(name, "vk-pso", 6) || !strcmp(name, "vk-prewarm") || !strcmp(name, "vk-cswarm")
+        || !strcmp(name, "vk-cslane") || !strcmp(name, "vk-pcache") || !strcmp(name, "dm-lfthreads");
+}
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls, jboolean separateMain) {   // PEANUTS
     (void)env; (void)cls;
     // Snapdragon 8 Gen 3 for Galaxy (SM8650-AC) 4-cluster topology:
-    //   cpu0-1: 2x Cortex-A520 (little, ~2.27 GHz) — kept free of game/replay threads
-    //   cpu2-3: 2x Cortex-A720 (low-mid, ~2.96 GHz)
-    //   cpu4-6: 3x Cortex-A720 (high-mid, ~3.15 GHz) — guest main (0x1001) + vk-enc
+    //   cpu0-1: 2x Cortex-A520 (little, ~2.27 GHz) — background PSO compilers & diagnostics (bg = cpu0-3)
+    //   cpu2-3: 2x Cortex-A720 (low-mid, ~2.96 GHz) — guest workers & background PSO compilers
+    //   cpu4-6: 3x Cortex-A720 (high-mid, ~3.15 GHz) — guest main (0x1001), vk-enc, vk-present
     //   cpu7:   1x Cortex-X4   (prime, ~3.39 GHz) — vk-replay exclusively
-    static cpu_set_t fast, high_mid, mid; static int ready;
+    static cpu_set_t fast, high_mid, mid, bg; static int ready;
     if (!ready) {
         int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
         long top = 0, second = 0;
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k > top) top = k; }
         if (!top) return -1;   // no cpufreq: leave the scheduler alone
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k < top && k * 4 >= top * 3 && k > second) second = k; }
-        CPU_ZERO(&fast); CPU_ZERO(&high_mid); CPU_ZERO(&mid);
+        CPU_ZERO(&fast); CPU_ZERO(&high_mid); CPU_ZERO(&mid); CPU_ZERO(&bg);
         for (int c = 0; c < n; c++) {
             long k = cpu_max_khz(c);
             if (k == top) CPU_SET(c, &fast);
             else if (k * 4 >= top * 3) {
                 CPU_SET(c, &mid);
                 if (second > 0 && k == second) CPU_SET(c, &high_mid);
+                else CPU_SET(c, &bg);
+            } else {
+                CPU_SET(c, &bg);
             }
         }
         if (!CPU_COUNT(&mid)) mid = fast;
         if (!CPU_COUNT(&high_mid)) high_mid = mid;
+        if (!CPU_COUNT(&bg)) bg = mid;
         ready = 1;
-        fprintf(stderr, "[nxlaunch] thread placement (S24U 4-cluster): vk-replay on %d prime core(s) at %ld MHz, guest main & vk-enc on %d high-mid core(s) at %ld MHz, guest workers on %d perf core(s)\n",
-                CPU_COUNT(&fast), top / 1000, CPU_COUNT(&high_mid), (second ? second : top) / 1000, CPU_COUNT(&mid));
+        fprintf(stderr, "[nxlaunch] thread placement (S24U 4-cluster): vk-replay on %d prime core(s) at %ld MHz, guest main/vk-enc/vk-present on %d high-mid core(s) at %ld MHz, guest workers on %d perf core(s), bg/PSO on %d eff core(s)\n",
+                CPU_COUNT(&fast), top / 1000, CPU_COUNT(&high_mid), (second ? second : top) / 1000, CPU_COUNT(&mid), CPU_COUNT(&bg));
     }
     cpu_set_t replay = fast, main_core = high_mid;
     int isolate = (separateMain || !CPU_EQUAL(&high_mid, &mid)) && !CPU_EQUAL(&fast, &mid);
@@ -712,9 +720,12 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         FILE *f = fopen(path, "r"); if (!f) continue;
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
-        int g = !strcmp(name, "vk-replay") ? 1 : !strcmp(name, "vk-enc") ? 3 : !strncmp(name, "0x", 2) ? 2 : 0;
+        int g = !strcmp(name, "vk-replay") ? 1
+              : (!strcmp(name, "vk-enc") || !strcmp(name, "vk-present")) ? 3
+              : !strncmp(name, "0x", 2) ? 2
+              : is_bg_thread(name) ? 4 : 0;
         if (!g) continue;
-        const cpu_set_t *to = g == 1 ? &replay : g == 3 ? &high_mid : &mid;
+        const cpu_set_t *to = g == 1 ? &replay : g == 3 ? &high_mid : g == 4 ? &bg : &mid;
         if (isolate && g == 2 && !strncmp(name, "0x1001 ", sizeof("0x1001 ") - 1)) to = &main_core;
         cpu_set_t cur;
         if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
@@ -739,7 +750,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_unpinThreads(JNIEnv *env
         FILE *f = fopen(path, "r"); if (!f) continue;
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
-        if (strcmp(name, "vk-replay") && strcmp(name, "vk-enc") && strncmp(name, "0x", 2)) continue;
+        if (strcmp(name, "vk-replay") && strcmp(name, "vk-enc") && strcmp(name, "vk-present") && strncmp(name, "0x", 2) && !is_bg_thread(name)) continue;
         if (!sched_setaffinity(tid, sizeof all, &all)) freed++;   // the kernel keeps them to the cpuset's cores
     }
     closedir(d);

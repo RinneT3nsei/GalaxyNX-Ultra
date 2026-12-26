@@ -2008,6 +2008,7 @@ static int prep_depth_list(void) {
 // Warriors: Age of Calamity unseeded on the AYN Thor (2026-12-06): with them 22 misses, 681 draws skipped, longest wait 91 ms, ~7 ms a background build; without
 // them 115 misses, 42,240 draws skipped, longest wait 6.0 s, ~150 ms a build. Yoshi's Crafted World (seeded) lost nothing without them but gained 29 s of start.
 // DM_VK_PSO_PREP_COVER=0 leaves them out
+static void *g_pcd_keep; static size_t g_pcd_keep_n;   // GalaxyNX S24U: small .parts.delta kept in RAM to seed g_pcl_dt without rewriting 400+ MB main cache every launch
 static void pcl_open(void) {
     if (!V.gpl) return;
     if (g_pc_path[0]) snprintf(g_pcl_path, sizeof g_pcl_path, "%s.parts", g_pc_path);
@@ -2107,10 +2108,18 @@ static void pcl_open(void) {
             vk.vkDestroyPipelineCache(V.dev, tmp, NULL);
         }
     }
-    free(dd);
-    if (dok) { g_pcl_fold = 1; atomic_fetch_add(&g_pcl_made, 1); g_learn_main = atomic_load(&g_learn_done); VLOG("shader parts cache: %zu bytes compiled in earlier runs' play (%s) merged", dn, g_pcd_path); }
-    else if (atomic_load(&g_learn_done) > g_learn_main) { VLOG("shader parts cache: %s %s: %u learned programs prepared again", g_pcd_path, dn ? "did not merge" : "is gone", atomic_load(&g_learn_done) - g_learn_main);
+    if (dok) {
+        int fold_min_kb = VKA_ENV("DM_VK_PSO_FOLD_MIN_KB", 2048);
+        if (VKA_ENV("DM_VK_PSO_PARTS_DELTA", 1) && fold_min_kb > 0 && dn < (size_t)fold_min_kb * 1024u) {
+            free(g_pcd_keep); g_pcd_keep = dd; g_pcd_keep_n = dn; dd = NULL;
+            VLOG("shader parts cache: %zu bytes compiled in earlier runs' play (%s) merged in memory (deferring main rewrite until >= %d KB; DM_VK_PSO_FOLD_MIN_KB=0: immediate)", dn, g_pcd_path, fold_min_kb);
+        } else {
+            g_pcl_fold = 1; atomic_fetch_add(&g_pcl_made, 1); g_learn_main = atomic_load(&g_learn_done);
+            VLOG("shader parts cache: %zu bytes compiled in earlier runs' play (%s) merged", dn, g_pcd_path);
+        }
+    } else if (atomic_load(&g_learn_done) > g_learn_main) { VLOG("shader parts cache: %s %s: %u learned programs prepared again", g_pcd_path, dn ? "did not merge" : "is gone", atomic_load(&g_learn_done) - g_learn_main);
                                                           atomic_store(&g_learn_done, g_learn_main); }
+    free(dd);
     VLOG("shader parts cache %s: %zu bytes read; programs: %zu of the profile (%u prepared), %zu set by the game in earlier runs (%u prepared)%s%s", g_pcl_path[0] ? g_pcl_path : "(not kept)", n,
          g_npairs, (unsigned)atomic_load(&g_pairs_done), g_nlearn, (unsigned)atomic_load(&g_learn_done), g_pcl ? "" : "; no cache made: the parts go into the pipelines' cache",
          prep_full() ? "" : "; under 10000 MiB of memory: only the programs whose draws missed are prepared, not the profile's lists");
@@ -2158,7 +2167,7 @@ static void pcl_save(int force) {
         if (!ig) unlink(sp);   // (a cache file without its stamp is walked again: never a stamp ahead of its file)   // PEANUTS: a delta is written before its stamp instead (an older stamp holds less)
         if (pc_write_atomic(path, tmp, d, n) && pc_write_atomic(sp, stt, &st, sizeof st)) {
             g_pcl_saved = made;
-            if (!ig) { g_learn_main = ld; if (g_pcd_path[0]) unlink(g_pcd_path); g_pcl_fold = 0; }   // PEANUTS: the main file holds the merged delta now
+            if (!ig) { g_learn_main = ld; if (g_pcd_path[0]) unlink(g_pcd_path); g_pcl_fold = 0; free(g_pcd_keep); g_pcd_keep = NULL; g_pcd_keep_n = 0; }   // PEANUTS: the main file holds the merged delta now
             VLOG("shader parts cache: %zu bytes written to %s (%u of the profile's programs and %u of the game's own prepared), %.0f ms", n, path, st.pairs_done, st.learn_done, (now_ns() - t) / 1e6);
         } else VRED_ONCE("shader parts cache not written to %s", path);
     }
@@ -2172,9 +2181,17 @@ static void pcl_fold(void) {
     if (g_pcl_fold) { pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu); }
     // A merged delta the main file could not take (a full disk): one cache this run, written whole as before, so the next delta save cannot replace the old one's parts
     if (g_pcl_fold) { VRED_ONCE("shader parts cache: the main file was not written: no in-game cache this run"); return; }
-    if (atomic_load(&g_pcl_ig) || !VKA_ENV("DM_VK_PSO_PARTS_DELTA", 1)) return;
-    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    if (!vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pcl_dt)) atomic_store_explicit(&g_pcl_ig, 1, memory_order_release);
+    if (atomic_load(&g_pcl_ig) || !VKA_ENV("DM_VK_PSO_PARTS_DELTA", 1)) { free(g_pcd_keep); g_pcd_keep = NULL; g_pcd_keep_n = 0; return; }
+    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = g_pcd_keep_n, .pInitialData = g_pcd_keep};
+    VkResult cr = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pcl_dt);
+    if (cr && g_pcd_keep) {
+        // Fallback: if seeding the delta cache failed, fold into main so prior delta entries are never lost
+        g_pcl_fold = 1; atomic_fetch_add(&g_pcl_made, 1); g_learn_main = atomic_load(&g_learn_done);
+        pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu);
+        if (!g_pcl_fold) { ci.initialDataSize = 0; ci.pInitialData = NULL; cr = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pcl_dt); }
+    }
+    free(g_pcd_keep); g_pcd_keep = NULL; g_pcd_keep_n = 0;
+    if (!cr && !g_pcl_fold) atomic_store_explicit(&g_pcl_ig, 1, memory_order_release);
     else g_pcl_dt = VK_NULL_HANDLE;
 }
 // The shader parts of one program, compiled into the driver's cache (or found there). 1 = made; 0 = not a program of this kind (a missing shader, mesh, compute) or refused

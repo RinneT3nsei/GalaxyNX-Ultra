@@ -26,7 +26,7 @@ set(NXIMPORT_SOURCES
     ${NX_ZSTD})
 if(ANDROID)
   add_library(nximport SHARED ${NXIMPORT_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/nximport_jni.c)
-  target_link_options(nximport PRIVATE -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+  target_link_options(nximport PRIVATE -flto=thin -Wl,--lto-O3 -Wl,--no-undefined -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
   target_link_libraries(nximport PRIVATE log z)   # z: zlib, for a deflated member of a firmware .zip (nx_zip.c / nximport.c font_try_zip_deflate); the NDK ships it
 else()
   find_package(Threads REQUIRED)   # the writer's pipeline (pthreads; bionic has them in libc)
@@ -168,6 +168,11 @@ else()
 endif()
 if(TARGET nximport)
   target_include_directories(nximport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-  target_compile_options(nximport PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-misleading-indentation -fvisibility=hidden)
+  if(ANDROID)
+    # S24 Ultra (Snapdragon 8 Gen 3): ARMv8.6 + hardware AES/SHA2 crypto + CRC + Cortex-X4 tuning + ThinLTO for fast NSP/XCI/NSZ direct load & .nup builds
+    target_compile_options(nximport PRIVATE -O3 -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -mno-outline-atomics -flto=thin -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-misleading-indentation -fvisibility=hidden)
+  else()
+    target_compile_options(nximport PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-misleading-indentation -fvisibility=hidden)
+  endif()
 endif()
 # exported: the nximport.h API (NXIMPORT_API) and the JNI (JNIEXPORT); the nx_* internals stay hidden

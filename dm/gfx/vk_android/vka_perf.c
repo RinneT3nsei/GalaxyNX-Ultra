@@ -195,6 +195,18 @@ static int pace_thermal(float *headroom) {   // the thermal status (-1: not avai
     *headroom = th_mgr && th_hr ? th_hr(th_mgr, 0) : __builtin_nanf("");
     return s;
 }
+// Cached Android thermal status (AThermal_getCurrentThermalStatus: 0 none, 1 light, 2 moderate, 3 severe, 4+ critical, -1 unavailable), refreshed at most once every 2 s
+int vka_thermal_status_cached(void) {
+    static _Atomic int cached = -1; static _Atomic uint64_t at;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t t = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec + 1;
+    uint64_t a = atomic_load_explicit(&at, memory_order_relaxed);
+    if (!a || t - a >= 2000000000ull) {
+        atomic_store_explicit(&cached, th_status(), memory_order_relaxed);
+        atomic_store_explicit(&at, t, memory_order_relaxed);
+    }
+    return atomic_load_explicit(&cached, memory_order_relaxed);
+}
 // PEANUTS: the thermal state on iOS's scale (0 nominal, 1 fair, 2 serious, 3 critical) for hle_nvn.c's thermal cap (frame rates above 30 hold 30 while serious or worse) and
 // its probes' gates. Opt-in on Android: only with DM_THERMAL_CAP set and not 0 (the launcher sets 1 for a profile with thermal_cap 1, Hogwarts Legacy), else -1 (none) as
 // before, so every other game runs as it did. Light and moderate are fair, severe serious, critical and above critical. The status is a binder call: read at most once a
@@ -358,7 +370,7 @@ static int ts_read(tsnap *s) {
     closedir(d);
     return s->n;
 }
-static int ts_period_ms(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_LONGFRAME_THREADS"); v = e ? atoi(e) : 250; if (v < 0) v = 0; } return v; }
+static int ts_period_ms(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_LONGFRAME_THREADS"); v = e ? atoi(e) : 1000; if (v < 0) v = 0; } return v; }
 static void ts_busiest(const tsnap *base, const tsnap *now, char *out, size_t n) {   // "busiest threads over <ms>: '<name>' <ms>, …" between two readings
     struct { int tid; uint64_t d; } top[3] = {{0}};
     for (int i = 0; i < now->n; i++) {

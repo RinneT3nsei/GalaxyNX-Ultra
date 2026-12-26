@@ -37,9 +37,25 @@ import dev.peanuts.ui.NxPeanutsLibrary;
  */
 final class NxMainBridge implements NxHostActions {
     private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static final android.util.LruCache<String, CoverEntry> COVER_CACHE = new android.util.LruCache<>(64);
+    private static final Set<String> MAINTAINED_PACKS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static final class CoverEntry {
+        final long mtime;
+        final Bitmap bitmap;
+        final int accent;
+        CoverEntry(long mtime, Bitmap bitmap, int accent) {
+            this.mtime = mtime;
+            this.bitmap = bitmap;
+            this.accent = accent;
+        }
+    }
+
     private final MainActivity a;
     private final java.util.concurrent.atomic.AtomicBoolean loadingLib = new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile Consumer<List<NxModels.GameItem>> pendingReload;
+    private volatile boolean forceNextScan;
+    private Runnable pendingMetaFlush;
 
     NxMainBridge(MainActivity activity) {
         this.a = activity;
@@ -88,6 +104,10 @@ final class NxMainBridge implements NxHostActions {
     }
 
     @Override public void rescanLibrary() {
+        forceNextScan = true;
+        NxPeanutsLibrary.invalidateScanCache();
+        MAINTAINED_PACKS.clear();
+        COVER_CACHE.evictAll();
         Toast.makeText(a, "Сканирование папок с играми…", Toast.LENGTH_SHORT).show();
         a.refresh();
     }
@@ -133,9 +153,10 @@ final class NxMainBridge implements NxHostActions {
     }
 
     private void runLibraryLoad(Consumer<List<NxModels.GameItem>> onLoaded) {
-            // 1. Scan all Peanuts Games + Updates/DLC folders (decrypts NSP/XCI/NSZ with prod.keys,
-            //    auto-registers already-built READY packs into Game.load, extracts missing icons).
-            List<NxPeanutsLibrary.ScannedTitle> scanned = NxPeanutsLibrary.scanSync(a);
+            boolean forceScan = forceNextScan;
+            forceNextScan = false;
+            // 1. Scan all Peanuts Games + Updates/DLC folders (fingerprint-cached unless forced or folder mtime changed)
+            List<NxPeanutsLibrary.ScannedTitle> scanned = NxPeanutsLibrary.scanSync(a, forceScan);
 
             List<Game> raw = Game.load(a);
             raw.sort(Comparator.comparingLong((Game g) -> g.used).reversed().thenComparing(g -> g.name, String.CASE_INSENSITIVE_ORDER));
@@ -147,15 +168,18 @@ final class NxMainBridge implements NxHostActions {
             for (Game g0 : raw) {
                 Game g = Folders.repack(a, g0);
                 seenIds.add(g.titleId.toUpperCase(Locale.ROOT));
-                dev.peanuts.build.ShaderUpgrade.cleanStale(new File(g.packDir), BuildConfig.NX_DMSH_VK_CHAIN, System.currentTimeMillis());
-                Pack.restamp(new File(g.packDir), g.titleId);
+                if (g.packDir != null && MAINTAINED_PACKS.add(g.packDir)) {
+                    File pd = new File(g.packDir);
+                    dev.peanuts.build.ShaderUpgrade.cleanStale(pd, BuildConfig.NX_DMSH_VK_CHAIN, System.currentTimeMillis());
+                    Pack.restamp(pd, g.titleId);
+                }
                 NxModels.GameItem item = new NxModels.GameItem(g.titleId, g.name, g.gameDir, g.packDir, g.used);
 
-                // Cover art: custom/icons dir first, then GameMeta fallback
-                Bitmap cov = loadCoverSync(g.titleId);
+                // Cover art: in-memory LruCache keyed by file mtime (avoids repeated disk PNG decode + pixel accent scan)
+                CoverEntry cov = loadCoverCached(g.titleId);
                 if (cov != null) {
-                    item.cover = cov;
-                    item.accent = NxTheme.accentFromCover(cov);
+                    item.cover = cov.bitmap;
+                    item.accent = cov.accent;
                 }
 
                 // Play time & per-game specs
@@ -228,10 +252,10 @@ final class NxMainBridge implements NxHostActions {
                 item.version = st.versionText;
                 item.filesSummary = st.filesSummary;
 
-                Bitmap cov = loadCoverSync(st.titleId);
+                CoverEntry cov = loadCoverCached(st.titleId);
                 if (cov != null) {
-                    item.cover = cov;
-                    item.accent = NxTheme.accentFromCover(cov);
+                    item.cover = cov.bitmap;
+                    item.accent = cov.accent;
                 }
 
                 GpuDriver.Info drv = GpuDriver.selected(a, st.titleId);
@@ -277,8 +301,16 @@ final class NxMainBridge implements NxHostActions {
 
             UI.post(() -> {
                 if (!a.isFinishing() && !a.isDestroyed()) {
+                    if (pendingMetaFlush != null) {
+                        UI.removeCallbacks(pendingMetaFlush);
+                        pendingMetaFlush = null;
+                    }
                     onLoaded.accept(out);
-                    // Async hydrate missing cover/version metadata from ready dumps
+                    // Async hydrate missing cover/version metadata from ready dumps, debounced into one UI update
+                    Runnable flush = () -> {
+                        pendingMetaFlush = null;
+                        if (!a.isFinishing() && !a.isDestroyed()) onLoaded.accept(out);
+                    };
                     for (NxModels.GameItem it : out) {
                         if (it.isScannedOnly || it.gameDir == null || it.gameDir.isEmpty()) continue;
                         GameMeta.loadControl(new File(it.gameDir), Edition.control(a, findGame(it)), m -> {
@@ -290,7 +322,11 @@ final class NxMainBridge implements NxHostActions {
                                 it.accent = NxTheme.accentFromCover(m.icon);
                                 changed = true;
                             }
-                            if (changed && !a.isFinishing()) onLoaded.accept(out);
+                            if (changed && !a.isFinishing() && !a.isDestroyed()) {
+                                if (pendingMetaFlush != null) UI.removeCallbacks(pendingMetaFlush);
+                                pendingMetaFlush = flush;
+                                UI.postDelayed(flush, 60);
+                            }
                         });
                     }
                 }
@@ -308,12 +344,21 @@ final class NxMainBridge implements NxHostActions {
         }
     }
 
-    private Bitmap loadCoverSync(String titleId) {
+    private CoverEntry loadCoverCached(String titleId) {
         try {
             File icon = new File(PeanutsPrefs.iconsDir(a), titleId + ".png");
-            if (icon.isFile()) {
-                Bitmap b = BitmapFactory.decodeFile(icon.getPath());
-                if (b != null) return b;
+            if (!icon.isFile()) return null;
+            long mtime = icon.lastModified();
+            String key = titleId.toUpperCase(Locale.ROOT);
+            CoverEntry cached = COVER_CACHE.get(key);
+            if (cached != null && cached.mtime == mtime && cached.bitmap != null && !cached.bitmap.isRecycled()) {
+                return cached;
+            }
+            Bitmap b = BitmapFactory.decodeFile(icon.getPath());
+            if (b != null) {
+                CoverEntry e = new CoverEntry(mtime, b, NxTheme.accentFromCover(b));
+                COVER_CACHE.put(key, e);
+                return e;
             }
         } catch (Throwable ignored) {}
         return null;
@@ -345,11 +390,19 @@ final class NxMainBridge implements NxHostActions {
 
     @Override public void onOpenScannedFiles(NxModels.GameItem item) {
         NxPeanutsLibrary.openScannedDetails(a, item.titleId, a::openBuildsTab,
-                () -> PackUi.importAnyPick(a, item.titleId, item.name, a::refresh));
+                () -> PackUi.importAnyPick(a, item.titleId, item.name, () -> {
+                    NxPeanutsLibrary.invalidateScanCache();
+                    MAINTAINED_PACKS.clear();
+                    a.refresh();
+                }));
     }
 
     @Override public void importPackZip(String titleId, String name, Runnable onImported) {
-        PackUi.importAnyPick(a, titleId, name, onImported);
+        PackUi.importAnyPick(a, titleId, name, () -> {
+            NxPeanutsLibrary.invalidateScanCache();
+            MAINTAINED_PACKS.clear();
+            if (onImported != null) onImported.run();
+        });
     }
 
     @Override public void onPrimaryAction(NxModels.GameItem item) {
@@ -390,7 +443,11 @@ final class NxMainBridge implements NxHostActions {
     }
 
     @Override public void onRemoveGame(NxModels.GameItem item, Runnable after) {
-        a.confirmRemoveGame(findGame(item), after);
+        a.confirmRemoveGame(findGame(item), () -> {
+            NxPeanutsLibrary.invalidateScanCache();
+            MAINTAINED_PACKS.clear();
+            if (after != null) after.run();
+        });
     }
 
     // ---- Per-Game Hub ----
@@ -689,7 +746,11 @@ final class NxMainBridge implements NxHostActions {
     @Override public void deleteGameSave(NxModels.GameItem item) { SaveUi.delete(a, findGame(item)); }
     @Override public void openGameFolders(NxModels.GameItem item) { Folders.dialog(a, findGame(item)); }
     @Override public void exportGamePack(NxModels.GameItem item) { PackUi.exportPick(a, findGame(item)); }
-    @Override public void importGamePack(NxModels.GameItem item) { PackUi.importPick(a, findGame(item)); }
+    @Override public void importGamePack(NxModels.GameItem item) {
+        NxPeanutsLibrary.invalidateScanCache();
+        MAINTAINED_PACKS.clear();
+        PackUi.importPick(a, findGame(item));
+    }
     @Override public void pinGameShortcut(NxModels.GameItem item) { Shortcuts.pin(a, findGame(item)); }
 
     @Override public void openGameMods(NxModels.GameItem item) {
