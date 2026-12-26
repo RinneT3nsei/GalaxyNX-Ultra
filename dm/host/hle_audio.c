@@ -216,6 +216,7 @@ static void aa_take(struct aa_out *o, uint8_t *dst, uint64_t frames) {
         if (atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED) { atomic_fetch_add(&a->under_n, 1); atomic_fetch_add(&a->under_b, (frames - n) * 2 * (uint64_t)a->ch); }
     }
 }
+static _Atomic int g_aa_mute;
 static aaudio_data_callback_result_t aa_render(AAudioStream *s, void *ctx, void *data, int32_t frames) {
     (void)s; struct aa_out *o = ctx; aout *a = o->a;
     atomic_fetch_add_explicit(&g_render_calls, 1, memory_order_relaxed); atomic_fetch_add_explicit(&a->cb_n, 1, memory_order_relaxed);
@@ -272,7 +273,6 @@ static aaudio_result_t aa_try(struct aa_out *o, int rate) {
     if (r != AAUDIO_OK) o->s = NULL;
     return r;
 }
-static _Atomic int g_aa_mute;
 static aaudio_result_t aa_open(struct aa_out *o) {
     { const char *e = getenv("DM_AUDIO_MUTE"); atomic_store_explicit(&g_aa_mute, e && atoi(e) ? 1 : 0, memory_order_relaxed); }
     aa_close(o); atomic_store(&o->lost, 0);
