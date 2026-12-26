@@ -455,6 +455,13 @@ public final class NxLibraryScreen extends FrameLayout {
         actions.addView(primaryBtn, new LinearLayout.LayoutParams(0, NxTheme.dp(c, 44), 1f));
 
         if (g.isScannedOnly) {
+            if (g.status != NxModels.GameStatus.UNSUPPORTED) {
+                FrameLayout importBtn = NxComponents.iconCircle(c, NxIcons.Glyph.SAVES, NxTheme.ACCENT, "Импортировать пак шейдеров (.zip)",
+                        v -> { selectedKey = g.key(); host.importPackZip(g.titleId, g.name, this::refresh); });
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 44), NxTheme.dp(c, 44));
+                ilp.leftMargin = NxTheme.dp(c, 8);
+                actions.addView(importBtn, ilp);
+            }
             FrameLayout filesBtn = NxComponents.iconCircle(c, NxIcons.Glyph.LIBRARY, NxTheme.TEXT_PRIMARY, "Файлы игры",
                     v -> { selectedKey = g.key(); host.onOpenScannedFiles(g); });
             LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(NxTheme.dp(c, 44), NxTheme.dp(c, 44));

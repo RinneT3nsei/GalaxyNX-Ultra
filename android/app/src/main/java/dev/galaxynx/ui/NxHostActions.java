@@ -28,6 +28,7 @@ public interface NxHostActions {
     void onLaunchGame(NxModels.GameItem item);
     void onPrimaryAction(NxModels.GameItem item);
     void onOpenScannedFiles(NxModels.GameItem item);
+    void importPackZip(String titleId, String name, Runnable onImported);
     void onQuickPrepareGame(NxModels.GameItem item, boolean again);
     void onRemoveGame(NxModels.GameItem item, Runnable after);
 

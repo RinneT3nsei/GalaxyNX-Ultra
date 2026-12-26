@@ -797,11 +797,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String mainBuildId = BuildCheck.builds(pack).get("main");
         boolean aspectPlanOk = prof == null || prof.aspectPlanMatches(mainBuildId);
         boolean canNativeFill = aspectPlanOk && GameSettings.fillable(Profile.of(id), mainBuildId);
-        // GalaxyNX Ultra unified Screen Fit: Auto picks true native Ultrawide when the game supports it,
-        // else Smart Balanced Fill (DM_VK_STRETCH=3) for 19.5:9 S24 Ultra full-screen without cutting HUD.
+        // GalaxyNX Ultra unified Screen Fit: Auto picks true native Ultrawide (like Zelda BOTW) when the game
+        // has a matching camera aspect_plan, and cleanly keeps uncropped 16:9 (DM_VK_STRETCH=0) otherwise.
         if (displayMode == Prefs.DISPLAY_AUTO && aspect == null) {
             if (canNativeFill) aspect = ScreenShape.CHOICE;
-            else env.add("DM_VK_STRETCH=3");
         } else if (displayMode != Prefs.DISPLAY_AUTO) {
             int sm = Prefs.stretchModeForDisplay(displayMode);
             if (sm != 0) env.add("DM_VK_STRETCH=" + sm);

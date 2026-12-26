@@ -706,8 +706,8 @@ final class SidePanel extends FrameLayout {
         boolean fillRun = ga != null && ga.runFill();
         // Order: 0=16:9, 1=Умный полный экран (st=3), 2=Заполнить 1:1 (st=2), 3=Растянуть (st=1), [4=Нативный Ultrawide]
         String[] names = canFill
-                ? new String[] {"16:9 (оригинал)", "Умный полный экран (реком.)", "Заполнить 1:1 (без искажений)", "Растянуть (Stretch)", "Нативный Ultrawide (после перезапуска)"}
-                : new String[] {"16:9 (оригинал)", "Умный полный экран (реком.)", "Заполнить 1:1 (без искажений)", "Растянуть (Stretch)"};
+                ? new String[] {"16:9 (оригинал)", "Умный полный экран (лёгкая обрезка)", "Заполнить 1:1 (обрезка краёв)", "Растянуть (Stretch)", "Нативный 19.5:9 (после перезапуска)"}
+                : new String[] {"16:9 (оригинал)", "Умный полный экран (лёгкая обрезка)", "Заполнить 1:1 (обрезка краёв)", "Растянуть (Stretch)"};
         int[] stretchForIdx = {0, 3, 2, 1, 0};
         for (int i = 0; i < names.length; i++) { RadioButton b = new RadioButton(act); b.setId(ID_FIT + i); b.setText(names[i]); fit.addView(b); }
         int checkedIdx = (canFill && GameSettings.filling(act, game())) ? 4
@@ -754,7 +754,7 @@ final class SidePanel extends FrameLayout {
         box.addView(sl);
         box.addView(ss);
         note(dev.peanuts.smooth.DevView.panel(act, live
-                ? "«Умный полный экран» заполняет дисплей S24 Ultra 19.5:9 без искажения HUD и сильного растяжения. Применяется мгновенно."
+                ? "«16:9» не обрезает и не искажает картинку; «Нативный 19.5:9» расширяет 3D-камеру (где поддерживается)."
                 : "Применится при следующем запуске (DM_CTL выключен)."));   // PEANUTS
         rows.position(box);
     }

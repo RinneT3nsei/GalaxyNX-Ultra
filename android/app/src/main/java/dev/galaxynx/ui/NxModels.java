@@ -73,6 +73,7 @@ public final class NxModels {
         public String drsLabel;
         public String crtLabel;
         public String aspectLabel;
+        public boolean supportsNativeUltrawide;
         public String languageLabel;
         public boolean hasResolution;
         public boolean hasConsoleMode;

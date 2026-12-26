@@ -22,6 +22,18 @@ final class PackUi {
     static final int PICK_EXPORT = 40, PICK_IMPORT_ZIP = 41, PICK_IMPORT_DIR = 42;
     private static final Set<String> busy = new HashSet<>();
     private static Game pending;
+    private static PendingAny pendingAny;
+
+    private static final class PendingAny {
+        final String titleId;
+        final String name;
+        final Runnable onDone;
+        PendingAny(String titleId, String name, Runnable onDone) {
+            this.titleId = titleId;
+            this.name = name;
+            this.onDone = onDone;
+        }
+    }
 
     private PackUi() {}
 
@@ -55,6 +67,7 @@ final class PackUi {
         if (!ready(a, g)) return;
         new dev.peanuts.ui.Sheet(a).setTitle("Import " + g.name + "'s pack from…")
                 .setItems(new String[] {"A .zip file (made by Export pack…)", "A pack folder (with pack.tsv and shaders/)"}, (d, w) -> {
+                    pendingAny = null;
                     pending = g;
                     if (w == 1) { a.pickFolder(PICK_IMPORT_DIR, "Pick the pack folder (the one with pack.tsv and shaders/)"); return; }
                     dev.peanuts.ui.Toasts.makeText(a, "Pick the pack's .zip file", Toast.LENGTH_LONG).show();
@@ -63,6 +76,30 @@ final class PackUi {
                     a.startActivityForResult(i, PICK_IMPORT_ZIP);
                 })
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    /**
+     * GalaxyNX Ultra: Import an exported pack (.zip or pack folder) BEFORE building the game!
+     * Works both for a specific unbuilt title ({@code expectedTitleId != null}) and globally ({@code expectedTitleId == null},
+     * reading title_id from pack.tsv). Places the pack into AppStorage so Play or fast Build skips shader compilation completely.
+     */
+    static void importAnyPick(MainActivity a, String expectedTitleId, String displayName, Runnable onDone) {
+        if (a.needAccess()) return;
+        String label = (displayName != null && !displayName.isEmpty()) ? displayName : "игры";
+        new dev.peanuts.ui.Sheet(a).setTitle("Импорт пака шейдеров · " + label)
+                .setItems(new String[] {"Архив .zip (из «Экспортировать пак»)", "Папка пака (с pack.tsv и shaders/)"}, (d, w) -> {
+                    pending = null;
+                    pendingAny = new PendingAny(expectedTitleId, displayName, onDone);
+                    if (w == 1) {
+                        a.pickFolder(PICK_IMPORT_DIR, "Выберите папку пака (с pack.tsv и shaders/)");
+                        return;
+                    }
+                    dev.peanuts.ui.Toasts.makeText(a, "Выберите .zip архив пака", Toast.LENGTH_LONG).show();
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                    i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
+                    a.startActivityForResult(i, PICK_IMPORT_ZIP);
+                })
+                .setNegativeButton("Отмена", null).show();
     }
 
     /**
@@ -86,11 +123,14 @@ final class PackUi {
     static boolean documentResult(MainActivity a, int request, Uri doc) {
         if (request != PICK_IMPORT_ZIP) return false;
         Game g = pending;
+        PendingAny any = pendingAny;
         pending = null;
-        if (g == null) return true;
+        pendingAny = null;
+        if (g == null && any == null) return true;
         String p = PathUtil.documentToPath(doc);
-        if (p == null) { a.error("That file is not on this phone's storage by a path the app can read (" + doc + "). Pick it from the phone's storage (☰ › the phone's name), not from Recent or Downloads."); return true; }
-        importRun(a, g, new File(p));
+        if (p == null) { a.error("Файл не доступен по прямому пути на памяти телефона (" + doc + "). Выберите его через память устройства (☰ → Samsung S24 Ultra), а не из «Недавних»."); return true; }
+        if (g != null) importRun(a, g, new File(p));
+        else importAnyRun(a, any, new File(p));
         return true;
     }
 
@@ -98,10 +138,13 @@ final class PackUi {
     static boolean activityResult(MainActivity a, int request, File dir) {
         if (request != PICK_EXPORT && request != PICK_IMPORT_DIR) return false;
         Game g = pending;
+        PendingAny any = pendingAny;
         pending = null;
-        if (g == null) return true;
-        if (request == PICK_EXPORT) exportRun(a, g, dir);
-        else importRun(a, g, dir);
+        pendingAny = null;
+        if (g == null && any == null) return true;
+        if (request == PICK_EXPORT) { if (g != null) exportRun(a, g, dir); }
+        else if (g != null) importRun(a, g, dir);
+        else importAnyRun(a, any, dir);
         return true;
     }
 
@@ -170,6 +213,66 @@ final class PackUi {
             Ui.explain(a, "Pack imported", shaders, "Pack folder: " + target + (old != null ? "\nThe pack folder picked before (" + old + ") is kept as it was; the game now uses this one." : ""))
                     .setPositiveButton("OK", null).show();
         });
+    }
+
+    private static void importAnyRun(MainActivity a, PendingAny any, File source) {
+        if (a.needAccess()) return;
+        String lockKey = any.titleId != null && !any.titleId.isEmpty() ? any.titleId : "__any_pack__";
+        if (!take(lockKey)) {
+            a.error("Импорт пака уже выполняется.");
+            return;
+        }
+        String waitMsg = "Импорт пака шейдеров" + (any.name != null && !any.name.isEmpty() ? " (" + any.name + ")" : "") + "…";
+        AlertDialog w = new dev.peanuts.ui.Sheet(a).setMessage(waitMsg).setCancelable(false).show();
+        new Thread(() -> {
+            String err = null;
+            String importedId = null;
+            File importedDir = null;
+            try {
+                File packs = AppStorage.packs(a);
+                long need = size(source);
+                if (packs.getParentFile() != null && packs.getParentFile().getUsableSpace() < need + (256L << 20)) {
+                    throw new IOException("для распаковки нужно " + SaveStore.size(need) + ", свободно " + SaveStore.size(packs.getParentFile().getUsableSpace()));
+                }
+                String want = any.titleId != null && !any.titleId.isEmpty() ? any.titleId.toUpperCase(java.util.Locale.ROOT) : null;
+                Pack p = PackZip.stage(source, packs, want);
+                File target = AppStorage.pack(a, p.titleId);
+                try {
+                    PackZip.swapIn(p.dir, target);
+                    importedId = p.titleId;
+                    importedDir = target;
+                } finally {
+                    if (p.dir.exists()) SaveStore.deleteTree(p.dir);
+                }
+            } catch (IOException | RuntimeException e) {
+                err = e.getMessage();
+            }
+            final String fe = err;
+            final String fid = importedId;
+            final File fdir = importedDir;
+            a.runOnUiThread(() -> {
+                give(lockKey);
+                w.dismiss();
+                if (fe != null || fid == null || fdir == null) {
+                    Ui.explain(a, "Пак не импортирован",
+                            fe == null ? "Не удалось прочитать архив пака." : fe,
+                            "Источник: " + source).setPositiveButton("OK", null).show();
+                    return;
+                }
+                Folders.pickedPack(a, fid, null);
+                Folders.setPack(a, fid, fdir);
+                String lp = Pack.libraryProblem(fdir, fid);
+                String msg = lp == null
+                        ? "Шейдеры (" + BuildConfig.NX_DMSH_VK_CHAIN + ") и код успешно восстановлены!\n\n"
+                        + "Если игра в списке всё ещё показывает «Собрать» (для сырых NSP/XCI), нажмите «Собрать» — приложение только подключит файл игры, а долгая компиляция шейдеров будет полностью пропущена."
+                        : "Пак импортирован (" + lp + ").";
+                Ui.explain(a, "Пак шейдеров импортирован", msg,
+                        "Title ID: " + fid + "\nПапка пака: " + fdir)
+                        .setPositiveButton("OK", null).show();
+                if (any.onDone != null) any.onDone.run();
+                a.refresh();
+            });
+        }, "nx-pack-import-any").start();
     }
 
     interface Work { Object run() throws IOException; }

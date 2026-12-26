@@ -67,6 +67,10 @@ public final class NxSystemScreen extends FrameLayout {
         files.addView(NxComponents.actionRow(c, NxIcons.Glyph.SETTINGS, "Мастер настройки",
                 "Доступ к файлам → Ключи → Прошивка → Папка игр", "Открыть", v -> host.reopenSetupWizard()));
         files.addView(NxComponents.divider(c));
+        files.addView(NxComponents.actionRow(c, NxIcons.Glyph.ADD, "Импортировать пак шейдеров (.zip)",
+                "Восстановить готовый пак до сборки игры", "Импорт",
+                v -> host.importPackZip(null, null, this::refresh)));
+        files.addView(NxComponents.divider(c));
         files.addView(NxComponents.actionRow(c, NxIcons.Glyph.SAVES, "Папки сейвов и паков",
                 "Пути сохранений на памяти телефона", null, v -> host.openFolders()));
         files.addView(NxComponents.divider(c));
@@ -84,7 +88,7 @@ public final class NxSystemScreen extends FrameLayout {
         gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.SLIDERS, "Разрешение игр", "Окно рендера по умолчанию", s.defaultResolution,
                 v -> host.pickDefaultResolution(this::refresh)));
         gfx.addView(NxComponents.divider(c));
-        gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Формат экрана", "Авто: нативный Ultrawide или умный полный экран 19.5:9", s.defaultDisplayMode,
+        gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Формат экрана", "Авто: нативный 19.5:9 (как в Zelda BOTW), иначе 16:9 без обрезки", s.defaultDisplayMode,
                 v -> host.pickDefaultDisplayMode(this::refresh)));
         gfx.addView(NxComponents.divider(c));
         gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.CHIP, "Режим консоли", "Docked (1080p) или Handheld (720p)", s.defaultConsoleMode,

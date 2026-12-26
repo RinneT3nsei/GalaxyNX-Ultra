@@ -344,7 +344,12 @@ final class NxMainBridge implements NxHostActions {
     @Override public void onLaunchGame(NxModels.GameItem item) { a.launch(findGame(item)); }
 
     @Override public void onOpenScannedFiles(NxModels.GameItem item) {
-        NxPeanutsLibrary.openScannedDetails(a, item.titleId, a::openBuildsTab);
+        NxPeanutsLibrary.openScannedDetails(a, item.titleId, a::openBuildsTab,
+                () -> PackUi.importAnyPick(a, item.titleId, item.name, a::refresh));
+    }
+
+    @Override public void importPackZip(String titleId, String name, Runnable onImported) {
+        PackUi.importAnyPick(a, titleId, name, onImported);
     }
 
     @Override public void onPrimaryAction(NxModels.GameItem item) {
@@ -433,6 +438,11 @@ final class NxMainBridge implements NxHostActions {
         cfg.crtLabel = CrtFilter.label(CrtFilter.mode(a, id));
         int dm = Prefs.displayMode(a, id);
         cfg.aspectLabel = Prefs.SCREEN_FIT_SHORT[dm] + (Prefs.ownDisplayMode(a, id) ? "" : " (авто)");
+        String mainBuild = null;
+        if (g.packDir != null && !g.packDir.isEmpty()) {
+            try { mainBuild = BuildCheck.builds(Pack.read(new File(g.packDir))).get("main"); } catch (Exception ignored) {}
+        }
+        cfg.supportsNativeUltrawide = prof != null && GameSettings.fillable(prof, mainBuild);
         cfg.languageLabel = GameLanguage.label(Prefs.ownGameLang(a, id), GameSettings.phoneTag());
 
         cfg.stretch = Prefs.stretch(a, id);

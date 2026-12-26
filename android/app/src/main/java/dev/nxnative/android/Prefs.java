@@ -108,10 +108,10 @@ final class Prefs {
     /** Unified GalaxyNX Ultra screen fit modes (global default + per-game override). */
     static final int DISPLAY_AUTO = 0, DISPLAY_FIT = 1, DISPLAY_SMART = 2, DISPLAY_ZOOM = 3, DISPLAY_STRETCH = 4;
     static final String[] SCREEN_FIT_NAMES = {
-            "Авто (под экран S24 Ultra)",
-            "16:9 (с полосами)",
-            "Умный полный экран",
-            "Заполнить 1:1 (без искажений)",
+            "Авто (нативный 19.5:9, иначе 16:9)",
+            "16:9 (оригинал, без обрезки)",
+            "Умный полный экран (лёгкая обрезка)",
+            "Заполнить 1:1 (с обрезкой краёв)",
             "Растянуть (Stretch)"
     };
     static final String[] SCREEN_FIT_SHORT = {"Авто", "16:9", "Умный", "1:1", "Stretch"};
@@ -145,12 +145,12 @@ final class Prefs {
     }
     static int stretchModeForDisplay(int mode) {
         switch (mode) {
-            case DISPLAY_FIT:     return 0;
             case DISPLAY_STRETCH: return 1;
             case DISPLAY_ZOOM:    return 2;
-            case DISPLAY_SMART:
+            case DISPLAY_SMART:   return 3;
+            case DISPLAY_FIT:
             case DISPLAY_AUTO:
-            default:              return 3;
+            default:              return 0;
         }
     }
     static int displayForStretchMode(int st) {

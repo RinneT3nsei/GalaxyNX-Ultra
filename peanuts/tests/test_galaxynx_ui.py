@@ -113,11 +113,23 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('vka_fit_crop(ew, eh, st_mode', present_c)
         prefs = (LAUNCHER / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('DISPLAY_AUTO', prefs)
-        self.assertIn('DISPLAY_SMART', prefs)
-        self.assertIn('DISPLAY_ZOOM', prefs)
+        self.assertIn('DISPLAY_FIT', prefs)
+        self.assertIn('DISPLAY_STRETCH', prefs)
         ga = (LAUNCHER / 'GameActivity.java').read_text(encoding='utf-8')
         self.assertIn('pictureMode(', ga)
-        self.assertIn('DM_VK_STRETCH=3', ga)
+        self.assertIn('if (canNativeFill) aspect = ScreenShape.CHOICE;', ga)
+        self.assertNotIn('else env.add("DM_VK_STRETCH=3")', ga)
+
+    def test_prebuild_pack_import_available(self):
+        pack_ui = (LAUNCHER / 'PackUi.java').read_text(encoding='utf-8')
+        self.assertIn('static void importAnyPick(', pack_ui)
+        self.assertIn('PackZip.stage(source, packs, want)', pack_ui)
+        lib_scr = (NX_UI / 'NxLibraryScreen.java').read_text(encoding='utf-8')
+        self.assertIn('host.importPackZip(g.titleId, g.name, this::refresh)', lib_scr)
+        sys_scr = (NX_UI / 'NxSystemScreen.java').read_text(encoding='utf-8')
+        self.assertIn('host.importPackZip(null, null, this::refresh)', sys_scr)
+        scanner = (APP / 'main/java/dev/peanuts/ui/LibraryScanner.java').read_text(encoding='utf-8')
+        self.assertIn('AppStorage.pack(ctx, t.titleId)', scanner)
 
     def test_main_activity_uses_nxshell_and_no_legacy_bananas(self):
         main = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')

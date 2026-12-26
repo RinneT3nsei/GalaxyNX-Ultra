@@ -206,7 +206,10 @@ public final class NxGameHub extends FrameLayout {
         upsCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.SLIDERS, "CRT-фильтр", "Эффект ЭЛТ / сканлайны", cfg.crtLabel,
                 v -> host.pickGameCrt(game, this::refresh)));
         upsCard.addView(NxComponents.divider(c));
-        upsCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Формат экрана", "Подстройка под экран S24 Ultra 19.5:9", cfg.aspectLabel,
+        String aspectDesc = cfg.supportsNativeUltrawide
+                ? "Нативная адаптация камеры 19.5:9 поддерживается (как в Zelda BOTW)"
+                : "Нет патча камеры 19.5:9 — в «Авто» используется 16:9 без обрезки";
+        upsCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Формат экрана", aspectDesc, cfg.aspectLabel,
                 v -> host.pickGameDisplayMode(game, this::refresh)));
         bodyHost.addView(upsCard);
 

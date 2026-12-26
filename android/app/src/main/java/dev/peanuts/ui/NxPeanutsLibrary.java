@@ -484,8 +484,12 @@ public final class NxPeanutsLibrary {
         if (onStarted != null) onStarted.run();
     }
 
-    /** Shows detected Base / Update / DLC files for a scanned title and lets user trigger Build or manage folders. */
+    /** Shows detected Base / Update / DLC files for a scanned title and lets user import a pack, trigger Build, or manage folders. */
     public static void openScannedDetails(Activity a, String titleId, Runnable onBuildStarted) {
+        openScannedDetails(a, titleId, onBuildStarted, null);
+    }
+
+    public static void openScannedDetails(Activity a, String titleId, Runnable onBuildStarted, Runnable onImportPack) {
         if (titleId == null) return;
         LibraryScanner.Title t = CACHE.get(titleId.toUpperCase(Locale.ROOT));
         if (t == null) return;
@@ -522,7 +526,11 @@ public final class NxPeanutsLibrary {
         } else {
             b.setPositiveButton("OK", null);
         }
-        b.setNeutralButton("Папки игр и DLC", (d, w) -> openFoldersSheet(a));
+        if (onImportPack != null && t.status != LibraryScanner.Status.NO_PROFILE) {
+            b.setNeutralButton("Импорт пака (.zip)", (d, w) -> onImportPack.run());
+        } else {
+            b.setNeutralButton("Папки игр и DLC", (d, w) -> openFoldersSheet(a));
+        }
         b.setNegativeButton("Закрыть", null);
         b.show();
     }
