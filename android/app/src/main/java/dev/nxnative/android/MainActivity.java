@@ -87,6 +87,9 @@ public final class MainActivity extends Activity {
             setIntent(gated(getIntent()));
             fromIntent(getIntent());
             if (!dev.peanuts.GameReturn.back(this, getIntent())) dev.peanuts.users.WhoPlaysActivity.appOpened(this, getIntent());
+        } else {
+            int savedTab = saved.getInt("nx_tab", dev.galaxynx.ui.NxShell.TAB_LIBRARY);
+            if (savedTab != dev.galaxynx.ui.NxShell.TAB_LIBRARY) shell.selectTab(savedTab);
         }
         GpuGl.probe(this, () -> { if (!isFinishing() && shell != null) shell.refreshAll(); });
         Updater.onStart(this);
@@ -189,7 +192,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (focus && shell != null) shell.refreshAll();
+        // Avoid resetting scroll position or triggering redundant LibraryScanner scans on every dialog dismiss;
+        // onResume(), onActivityResult(), and dialog onChanged callbacks already update the active screen.
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -1201,10 +1205,10 @@ public final class MainActivity extends Activity {
     void shareNewestRunLog() { shareLog((String) null); }
 
     void openOverlayDialog(Runnable onChanged) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(this);
         Overlay.rows(this, box, null);
         dev.peanuts.overlay.HudSettings.rows(this, box);
+        dev.peanuts.ui.PanelPolish.apply(box);
         Ui.sheet(this, "Телеметрия HUD", box).setPositiveButton("Готово", null)
                 .setOnDismissListener(d -> { if (onChanged != null) onChanged.run(); }).show();
     }

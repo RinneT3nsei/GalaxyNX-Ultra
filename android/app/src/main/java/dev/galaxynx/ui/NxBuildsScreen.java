@@ -27,13 +27,25 @@ public final class NxBuildsScreen extends FrameLayout {
     private final ScrollView scroll;
     private final LinearLayout body;
     private boolean polling;
+    private boolean tabVisible;
     private boolean lastActive;
+    private String lastSignature = "";
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!polling) return;
-            refresh();
-            handler.postDelayed(this, 1200L);
+            if (tabVisible) {
+                refresh();
+            } else {
+                // Lightweight badge-only check while on other tabs (zero offscreen View rebuilds)
+                NxModels.BuildsSnapshot snap = host.loadBuilds();
+                boolean activeNow = snap.active != null && ("running".equals(snap.active.state) || "paused".equals(snap.active.state));
+                if (activeNow != lastActive) {
+                    lastActive = activeNow;
+                    if (onActiveChanged != null) onActiveChanged.accept(activeNow);
+                }
+            }
+            handler.postDelayed(this, tabVisible ? 1500L : 3000L);
         }
     };
 
@@ -56,11 +68,19 @@ public final class NxBuildsScreen extends FrameLayout {
         body.setPadding(l + h, t + NxTheme.dp(getContext(), 12), r + h, b + NxTheme.dp(getContext(), 20));
     }
 
+    public void setTabVisible(boolean visible) {
+        this.tabVisible = visible;
+        if (visible) {
+            lastSignature = "";
+            refresh();
+        }
+    }
+
     public void startPolling() {
         if (polling) return;
         polling = true;
         handler.removeCallbacks(tick);
-        handler.postDelayed(tick, 1200L);
+        handler.postDelayed(tick, tabVisible ? 1500L : 3000L);
     }
 
     public void stopPolling() {
@@ -70,6 +90,20 @@ public final class NxBuildsScreen extends FrameLayout {
 
     public boolean hasActiveJob() { return lastActive; }
 
+    private static String snapshotSignature(NxModels.BuildsSnapshot s) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(s.socTempC).append('|').append(Math.round(s.ramUsedGb * 10)).append('|')
+                .append(s.keepScreenOn).append('|').append(s.onlyCharging).append('|').append(s.overnight)
+                .append('|').append(s.waitReason).append('|').append(s.queue.size()).append('|').append(s.stopped.size());
+        if (s.active != null) {
+            sb.append('|').append(s.active.titleId).append(':').append(s.active.state).append(':')
+                    .append(s.active.percent).append(':').append(s.active.stageIndex).append(':')
+                    .append(s.active.shadersDone).append('/').append(s.active.shadersTotal).append(':')
+                    .append(s.active.eta).append(':').append(s.active.detail);
+        }
+        return sb.toString();
+    }
+
     public void refresh() {
         Context c = getContext();
         NxModels.BuildsSnapshot snap = host.loadBuilds();
@@ -78,6 +112,11 @@ public final class NxBuildsScreen extends FrameLayout {
             lastActive = activeNow;
             if (onActiveChanged != null) onActiveChanged.accept(activeNow);
         }
+
+        String sig = snapshotSignature(snap);
+        if (sig.equals(lastSignature) && body.getChildCount() > 0) return;
+        lastSignature = sig;
+        int savedY = scroll.getScrollY();
 
         body.removeAllViews();
 
@@ -191,6 +230,7 @@ public final class NxBuildsScreen extends FrameLayout {
                 "Откладывать очередь до ночи", snap.overnight,
                 on -> host.setBuildPref("overnight", on)));
         body.addView(prefCard);
+        if (savedY > 0) scroll.post(() -> scroll.scrollTo(0, savedY));
     }
 
     private View buildActiveHeroCard(Context c, NxModels.BuildJob job) {

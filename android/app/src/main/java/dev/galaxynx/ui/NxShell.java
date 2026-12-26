@@ -11,6 +11,7 @@ import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
@@ -170,10 +171,12 @@ public final class NxShell extends FrameLayout {
 
     public void onResumeHost() {
         refreshAll();
+        buildsScreen.setTabVisible(activeTab == TAB_BUILDS);
         buildsScreen.startPolling();
     }
 
     public void onPauseHost() {
+        buildsScreen.setTabVisible(false);
         buildsScreen.stopPolling();
     }
 
@@ -260,6 +263,7 @@ public final class NxShell extends FrameLayout {
         if (animate) NxGlass.fadeIn(screen, 0);
         applyInsetsToChildren();
         styleNavSelection();
+        buildsScreen.setTabVisible(tab == TAB_BUILDS);
         if (tab == TAB_LIBRARY) libraryScreen.refresh();
         else if (tab == TAB_BUILDS) buildsScreen.refresh();
         else if (tab == TAB_DRIVERS) driversScreen.refresh();
@@ -282,11 +286,20 @@ public final class NxShell extends FrameLayout {
         navContainer.removeAllViews();
 
         int hairPx = Math.max(1, NxTheme.dp(c, 1));
+        if (navContainer.getParent() instanceof ViewGroup) {
+            ((ViewGroup) navContainer.getParent()).removeView(navContainer);
+        }
         if (landscape) {
             mainLayout.setOrientation(LinearLayout.HORIZONTAL);
             navContainer.setOrientation(LinearLayout.VERTICAL);
             navContainer.setGravity(Gravity.CENTER);
-            mainLayout.addView(navContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            ScrollView navScroll = new ScrollView(c);
+            navScroll.setBackgroundColor(NxTheme.BG_NAV);
+            navScroll.setFillViewport(true);
+            navScroll.setVerticalScrollBarEnabled(false);
+            navScroll.setFocusable(false);
+            navScroll.addView(navContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            mainLayout.addView(navScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
             mainLayout.addView(navHairline, new LinearLayout.LayoutParams(hairPx, ViewGroup.LayoutParams.MATCH_PARENT));
             mainLayout.addView(contentHost, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         } else {

@@ -125,6 +125,18 @@ public final class GameMenu extends FrameLayout {
         dlp.bottomMargin = NxTheme.dp(c, 10);
         addView(deck, dlp);
 
+        setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.systemBars());
+            int m = NxTheme.dp(c, 10);
+            LayoutParams lp = (LayoutParams) deck.getLayoutParams();
+            lp.leftMargin = Math.max(m, safe.left + m);
+            lp.topMargin = Math.max(m, safe.top + m);
+            lp.rightMargin = Math.max(m, safe.right + m);
+            lp.bottomMargin = Math.max(m, safe.bottom + m);
+            deck.setLayoutParams(lp);
+            return insets;
+        });
+
         // Header: cover + title + version + session time + brand badge
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.HORIZONTAL);

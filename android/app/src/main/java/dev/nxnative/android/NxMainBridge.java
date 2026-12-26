@@ -693,12 +693,9 @@ final class NxMainBridge implements NxHostActions {
     @Override public void pinGameShortcut(NxModels.GameItem item) { Shortcuts.pin(a, findGame(item)); }
 
     @Override public void openGameMods(NxModels.GameItem item) {
-        ScrollView sv = new ScrollView(a);
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
         box.addView(dev.peanuts.settings.ModsSection.view(a, item.titleId, item.name, item.gameDir, item.packDir));
-        sv.addView(box);
-        Ui.sheet(a, "Моды · " + item.name, sv).setPositiveButton("Закрыть", null).show();
+        Ui.sheet(a, "Моды · " + item.name, box).setPositiveButton("Закрыть", null).show();
     }
 
     @Override public void openGameCheats(NxModels.GameItem item) {
@@ -1077,12 +1074,56 @@ final class NxMainBridge implements NxHostActions {
     @Override public void openWiki() { a.openLink(MainActivity.WIKI_URL); }
 
     @Override public void showSupportedGames() {
-        StringBuilder sb = new StringBuilder();
-        for (Profile p : Profile.all()) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append("• ").append(p.name).append(" (").append(p.titleId).append(")");
-        }
-        new dev.peanuts.ui.Sheet(a).setTitle("Поддерживаемые игры (" + Profile.all().size() + ")")
-                .setMessage(sb.toString()).setPositiveButton("OK", null).show();
+        List<Profile> all = new ArrayList<>(Profile.all());
+        all.sort(Comparator.comparing(p -> p.name, String.CASE_INSENSITIVE_ORDER));
+
+        dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(a);
+        android.widget.EditText filter = new android.widget.EditText(a);
+        filter.setHint("Поиск по названию или Title ID…");
+        filter.setHintTextColor(NxTheme.TEXT_MUTED);
+        filter.setTextColor(NxTheme.TEXT_PRIMARY);
+        filter.setTextSize(14f);
+        filter.setSingleLine(true);
+        filter.setBackground(dev.galaxynx.ui.NxGlass.round(a, NxTheme.BG_SURFACE, 0, 14));
+        filter.setPadding(NxTheme.dp(a, 14), NxTheme.dp(a, 10), NxTheme.dp(a, 14), NxTheme.dp(a, 10));
+        box.addView(filter, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        android.widget.TextView countTv = NxTheme.label(a, "", 12f, NxTheme.TEXT_MUTED, 600);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = NxTheme.dp(a, 10);
+        clp.bottomMargin = NxTheme.dp(a, 6);
+        box.addView(countTv, clp);
+
+        android.widget.TextView listTv = NxTheme.label(a, "", 13f, NxTheme.TEXT_PRIMARY, 400);
+        listTv.setLineSpacing(NxTheme.dpf(a, 4), 1f);
+        listTv.setTextIsSelectable(true);
+        box.addView(listTv, new LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        java.util.function.Consumer<String> renderList = q -> {
+            String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
+            StringBuilder sb = new StringBuilder();
+            int shown = 0;
+            for (Profile p : all) {
+                if (!needle.isEmpty()
+                        && !p.name.toLowerCase(Locale.ROOT).contains(needle)
+                        && !p.titleId.toLowerCase(Locale.ROOT).contains(needle)) continue;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append("• ").append(p.name).append("  (").append(p.titleId).append(")");
+                shown++;
+            }
+            countTv.setText(needle.isEmpty()
+                    ? "Всего профилей: " + shown
+                    : "Найдено: " + shown + " из " + all.size());
+            listTv.setText(shown == 0 ? "Ничего не найдено" : sb.toString());
+        };
+        renderList.accept("");
+        filter.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { renderList.accept(s == null ? "" : s.toString()); }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+
+        Ui.sheet(a, "Поддерживаемые игры (" + all.size() + ")", box)
+                .setPositiveButton("Закрыть", null).show();
     }
 }

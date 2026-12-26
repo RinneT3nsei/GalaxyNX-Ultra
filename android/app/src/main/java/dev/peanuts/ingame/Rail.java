@@ -91,7 +91,13 @@ public final class Rail {
         tabs.setPadding(0, 0, 0, 0);
         column.addView(tabs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         box.addView(column, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        sheet.addView(box, new LinearLayout.LayoutParams(Look.dp(c, game != null ? 56 : 60), ViewGroup.LayoutParams.MATCH_PARENT));
+        ScrollView railScroll = new ScrollView(c);
+        railScroll.setBackgroundColor(Look.RAIL);
+        railScroll.setFillViewport(true);
+        railScroll.setVerticalScrollBarEnabled(false);
+        railScroll.setFocusable(false);
+        railScroll.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        sheet.addView(railScroll, new LinearLayout.LayoutParams(Look.dp(c, game != null ? 56 : 60), ViewGroup.LayoutParams.MATCH_PARENT));
         View edge = new View(c);
         edge.setBackgroundColor(Look.RAIL_EDGE);
         sheet.addView(edge, new LinearLayout.LayoutParams(Math.max(1, Look.dp(c, 1)), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -394,6 +400,7 @@ public final class Rail {
             if (block.getLayoutParams().height != to.getHeight()) { block.getLayoutParams().height = to.getHeight(); block.requestLayout(); }
             if (slide && placed) block.animate().translationY(y).setDuration(Look.BLOCK_MS).setInterpolator(Look.OUT).start();
             else block.setTranslationY(y);
+            to.requestRectangleOnScreen(new android.graphics.Rect(0, 0, to.getWidth(), to.getHeight()), false);
             placed = true;
         };
         if (it.getHeight() > 0) go.run(); else box.post(go);

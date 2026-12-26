@@ -140,6 +140,38 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('for " + gpus', da)
         self.assertIn('NxGlass.card(', da)
 
+    def test_scroll_and_functional_ui_hardening(self):
+        # Left rails scroll cleanly (in-game Rail and landscape NxShell)
+        rail = (APP / 'main/java/dev/peanuts/ingame/Rail.java').read_text(encoding='utf-8')
+        self.assertIn('ScrollView railScroll = new ScrollView(c);', rail)
+        self.assertIn('requestRectangleOnScreen(', rail)
+
+        shell = (NX_UI / 'NxShell.java').read_text(encoding='utf-8')
+        self.assertIn('ScrollView navScroll = new ScrollView(c);', shell)
+        self.assertIn('buildsScreen.setTabVisible(', shell)
+
+        # Scroll position preserved across refreshes on all launcher screens + hub
+        for fname in ('NxLibraryScreen.java', 'NxBuildsScreen.java', 'NxDriversScreen.java', 'NxSystemScreen.java', 'NxGameHub.java'):
+            src = (NX_UI / fname).read_text(encoding='utf-8')
+            self.assertIn('getScrollY()', src, f'missing scrollY preservation in {fname}')
+            self.assertIn('scrollTo(0, savedY)', src, f'missing scrollTo restore in {fname}')
+
+        # MainActivity restores active tab, avoids redundant focus refresh, polishes HUD dialog
+        main = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')
+        self.assertIn('saved.getInt("nx_tab"', main)
+        self.assertIn('PanelPolish.apply(box);', main)
+
+        # No nested ScrollView in Mods dialog; searchable Supported Games list
+        bridge = (LAUNCHER / 'NxMainBridge.java').read_text(encoding='utf-8')
+        mods_fn = bridge[bridge.index('openGameMods('):bridge.index('openGameCheats(')]
+        self.assertNotIn('new ScrollView(', mods_fn)
+        self.assertIn('Поиск по названию или Title ID', bridge)
+
+        # Accent color for Import action + switch accessibility description
+        comp = (NX_UI / 'NxComponents.java').read_text(encoding='utf-8')
+        self.assertIn('"Импорт".equals(value)', comp)
+        self.assertIn('включено', comp)
+
     def test_main_activity_uses_nxshell_and_no_legacy_bananas(self):
         main = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')
         self.assertIn('dev.galaxynx.ui.NxShell', main)

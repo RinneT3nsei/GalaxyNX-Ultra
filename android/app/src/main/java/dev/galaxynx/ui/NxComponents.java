@@ -214,7 +214,7 @@ public final class NxComponents {
             int valColor = "Готово".equals(value) ? NxTheme.STATUS_OK
                     : ("Выбрать".equals(value) || "Поиск".equals(value) || "Открыть".equals(value)
                     || "Запуск".equals(value) || "Тест".equals(value) || "Отправить".equals(value)
-                    || "Собрать".equals(value) || "Бэкап".equals(value))
+                    || "Собрать".equals(value) || "Бэкап".equals(value) || "Импорт".equals(value))
                     ? NxTheme.ACCENT : NxTheme.TEXT_SECONDARY;
             TextView val = NxTheme.label(c, value, 13.5f, valColor, 500);
             val.setSingleLine(true);
@@ -243,10 +243,12 @@ public final class NxComponents {
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(NxTheme.dp(c, 48), NxTheme.dp(c, 28));
         slp.leftMargin = NxTheme.dp(c, 12);
         row.addView(sw, slp);
+        row.setContentDescription(title + (checked ? ", включено" : ", выключено"));
         NxGlass.listRowInteractive(row);
         row.setOnClickListener(v -> {
             boolean next = !sw.isChecked();
             sw.setChecked(next, true);
+            row.setContentDescription(title + (next ? ", включено" : ", выключено"));
             if (onToggle != null) onToggle.accept(next);
         });
         return row;

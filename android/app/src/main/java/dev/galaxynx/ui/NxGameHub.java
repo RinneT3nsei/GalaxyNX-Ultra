@@ -35,6 +35,7 @@ public final class NxGameHub extends FrameLayout {
 
     private final LinearLayout sheet;
     private final LinearLayout tabStrip;
+    private final ScrollView scroll;
     private final LinearLayout bodyHost;
     private int currentTab;
     private NxModels.GameConfig cfg;
@@ -118,14 +119,14 @@ public final class NxGameHub extends FrameLayout {
         tslp.bottomMargin = NxTheme.dp(c, 12);
         sheet.addView(tabScroll, tslp);
 
-        // Scrollable tab content
-        ScrollView sv = new ScrollView(c);
-        sv.setVerticalScrollBarEnabled(false);
+        // Scrollable tab content (persistent ScrollView preserves scrollY on setting updates!)
+        scroll = new ScrollView(c);
+        scroll.setVerticalScrollBarEnabled(false);
         bodyHost = new LinearLayout(c);
         bodyHost.setOrientation(LinearLayout.VERTICAL);
         bodyHost.setPadding(0, 0, 0, NxTheme.dp(c, 32));
-        sv.addView(bodyHost);
-        sheet.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        scroll.addView(bodyHost);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         refresh();
     }
@@ -137,20 +138,21 @@ public final class NxGameHub extends FrameLayout {
 
     public void stepTab(int delta) {
         currentTab = (currentTab + delta + TABS.length) % TABS.length;
-        render();
+        render(true);
     }
 
     public void refresh() {
         cfg = host.loadGameConfig(game);
-        render();
+        render(false);
     }
 
-    private void render() {
+    private void render(boolean resetScroll) {
         Context c = getContext();
+        int savedY = resetScroll ? 0 : scroll.getScrollY();
         tabStrip.removeAllViews();
         tabStrip.addView(NxComponents.chipBar(c, TABS, currentTab, game.accent, idx -> {
             currentTab = idx;
-            render();
+            render(true);
         }));
 
         bodyHost.removeAllViews();
@@ -163,6 +165,7 @@ public final class NxGameHub extends FrameLayout {
             case 3: buildModsTab(c); break;
             case 4: buildExpertTab(c); break;
         }
+        scroll.post(() -> scroll.scrollTo(0, savedY));
     }
 
     private void buildGraphicsTab(Context c) {
@@ -335,32 +338,39 @@ public final class NxGameHub extends FrameLayout {
         envEditor.setBackground(NxGlass.round(c, NxTheme.BG_SURFACE, 0, 16));
         envEditor.setPadding(NxTheme.dp(c, 14), NxTheme.dp(c, 12), NxTheme.dp(c, 14), NxTheme.dp(c, 12));
 
-        // 1-tap preset chips (clean matte M3 tonal pills, zero harsh borders)
+        // 1-tap preset chips (updates in-place without recreating EditText or losing keyboard/scroll!)
         HorizontalScrollView chipScroll = new HorizontalScrollView(c);
         chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chipRow = new LinearLayout(c);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < S24U_PRESETS.length; i++) {
-            final String line = S24U_PRESETS[i][1];
-            boolean present = containsLine(envEditor.getText().toString(), line);
-            TextView chip = NxTheme.mono(c, (present ? "✓ " : "+ ") + S24U_PRESETS[i][0], 11.5f,
-                    present ? NxTheme.TEXT_ON_ACCENT : NxTheme.ACCENT, 700);
-            chip.setBackground(present
-                    ? NxGlass.heroButton(c, NxTheme.ACCENT, 999)
-                    : NxGlass.pillButton(c, NxTheme.withAlpha(NxTheme.ACCENT, 26), 0, 999));
-            chip.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 7), NxTheme.dp(c, 12), NxTheme.dp(c, 7));
-            NxGlass.interactive(chip, NxTheme.ACCENT);
-            chip.setOnClickListener(v -> {
-                String updated = toggleEnvLine(envEditor.getText().toString(), line);
-                envEditor.setText(updated);
-                host.setGameExtraEnv(game, updated);
-                cfg.extraEnv = updated;
-                render();
-            });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) clp.leftMargin = NxTheme.dp(c, 8);
-            chipRow.addView(chip, clp);
-        }
+        Runnable[] paintChips = new Runnable[1];
+        paintChips[0] = () -> {
+            chipRow.removeAllViews();
+            String curText = envEditor.getText().toString();
+            for (int i = 0; i < S24U_PRESETS.length; i++) {
+                final String line = S24U_PRESETS[i][1];
+                boolean present = containsLine(curText, line);
+                TextView chip = NxTheme.mono(c, (present ? "✓ " : "+ ") + S24U_PRESETS[i][0], 11.5f,
+                        present ? NxTheme.TEXT_ON_ACCENT : NxTheme.ACCENT, 700);
+                chip.setBackground(present
+                        ? NxGlass.heroButton(c, NxTheme.ACCENT, 999)
+                        : NxGlass.pillButton(c, NxTheme.withAlpha(NxTheme.ACCENT, 26), 0, 999));
+                chip.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 7), NxTheme.dp(c, 12), NxTheme.dp(c, 7));
+                NxGlass.interactive(chip, NxTheme.ACCENT);
+                chip.setOnClickListener(v -> {
+                    String updated = toggleEnvLine(envEditor.getText().toString(), line);
+                    envEditor.setText(updated);
+                    envEditor.setSelection(updated.length());
+                    host.setGameExtraEnv(game, updated);
+                    cfg.extraEnv = updated;
+                    paintChips[0].run();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) clp.leftMargin = NxTheme.dp(c, 8);
+                chipRow.addView(chip, clp);
+            }
+        };
+        paintChips[0].run();
         chipScroll.addView(chipRow);
         LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cslp.topMargin = NxTheme.dp(c, 10);
@@ -375,8 +385,8 @@ public final class NxGameHub extends FrameLayout {
             String txt = envEditor.getText().toString().trim();
             host.setGameExtraEnv(game, txt);
             cfg.extraEnv = txt;
+            paintChips[0].run();
             Toast.makeText(c, "Переменные сохранены", Toast.LENGTH_SHORT).show();
-            render();
         });
         LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         srlp.topMargin = NxTheme.dp(c, 10);

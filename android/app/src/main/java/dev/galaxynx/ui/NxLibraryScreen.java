@@ -48,6 +48,8 @@ public final class NxLibraryScreen extends FrameLayout {
     private final LinearLayout filterStrip;
     private final LinearLayout accessBanner;
     private final FrameLayout listHost;
+    private final ScrollView listScroll;
+    private final LinearLayout listCol;
 
     private final List<NxModels.GameItem> allGames = new ArrayList<>();
     private final List<NxModels.GameItem> filtered = new ArrayList<>();
@@ -183,8 +185,13 @@ public final class NxLibraryScreen extends FrameLayout {
         banLp.bottomMargin = NxTheme.dp(c, 8);
         mainColumn.addView(accessBanner, banLp);
 
-        // 5. Scrollable Game Cards / Grid Host
+        // 5. Persistent Scrollable Game Cards / Grid Host (preserves scrollY across refreshes!)
         listHost = new FrameLayout(c);
+        listScroll = new ScrollView(c);
+        listScroll.setVerticalScrollBarEnabled(false);
+        listCol = new LinearLayout(c);
+        listCol.setOrientation(LinearLayout.VERTICAL);
+        listScroll.addView(listCol, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         mainColumn.addView(listHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
@@ -225,7 +232,16 @@ public final class NxLibraryScreen extends FrameLayout {
     private void toggleSearch() {
         searchOpen = !searchOpen;
         searchBox.setVisibility(searchOpen ? VISIBLE : GONE);
-        if (searchOpen) searchInput.requestFocus();
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (searchOpen) {
+            searchInput.requestFocus();
+            if (imm != null) searchInput.post(() -> imm.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT));
+        } else {
+            if (imm != null) imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+            if (searchInput.length() > 0) searchInput.setText("");
+            searchInput.clearFocus();
+        }
     }
 
     private void updateViewToggleIcon() {
@@ -305,33 +321,34 @@ public final class NxLibraryScreen extends FrameLayout {
 
     private void renderContent() {
         Context c = getContext();
-        listHost.removeAllViews();
+        int savedY = listScroll.getScrollY();
 
         if (allGames.isEmpty()) {
+            listHost.removeAllViews();
             listHost.addView(buildEmptyState(c), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return;
         }
         if (filtered.isEmpty()) {
+            listHost.removeAllViews();
             TextView empty = NxTheme.label(c, "В этом разделе пока нет игр", 14.5f, NxTheme.TEXT_SECONDARY, 600);
             empty.setGravity(Gravity.CENTER);
             listHost.addView(empty, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return;
         }
 
-        ScrollView sv = new ScrollView(c);
-        sv.setVerticalScrollBarEnabled(false);
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, NxTheme.dp(c, 6), 0, NxTheme.dp(c, 18));
+        if (listScroll.getParent() != listHost) {
+            listHost.removeAllViews();
+            listHost.addView(listScroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        listCol.removeAllViews();
+        listCol.setPadding(0, NxTheme.dp(c, 6), 0, NxTheme.dp(c, 18));
 
         if (gridMode) {
-            buildGridInto(c, col);
+            buildGridInto(c, listCol);
         } else {
-            buildCardsInto(c, col);
+            buildCardsInto(c, listCol);
         }
-
-        sv.addView(col, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        listHost.addView(sv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (savedY > 0) listScroll.post(() -> listScroll.scrollTo(0, savedY));
     }
 
     /** Default Mode: Spacious, readable Obsidian Game Cards (1 col portrait / 2 col landscape). */

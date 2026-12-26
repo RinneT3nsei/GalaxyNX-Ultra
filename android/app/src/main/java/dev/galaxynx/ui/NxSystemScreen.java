@@ -14,6 +14,7 @@ import android.widget.TextView;
  */
 public final class NxSystemScreen extends FrameLayout {
     private final NxHostActions host;
+    private final ScrollView scroll;
     private final LinearLayout body;
 
     public NxSystemScreen(Context c, NxHostActions host) {
@@ -21,12 +22,12 @@ public final class NxSystemScreen extends FrameLayout {
         this.host = host;
         setBackgroundColor(NxTheme.BG_VOID);
 
-        ScrollView sv = new ScrollView(c);
-        sv.setVerticalScrollBarEnabled(false);
+        scroll = new ScrollView(c);
+        scroll.setVerticalScrollBarEnabled(false);
         body = new LinearLayout(c);
         body.setOrientation(LinearLayout.VERTICAL);
-        sv.addView(body, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(sv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scroll.addView(body, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     public void applyInsets(int l, int t, int r, int b) {
@@ -36,6 +37,7 @@ public final class NxSystemScreen extends FrameLayout {
 
     public void refresh() {
         Context c = getContext();
+        int savedY = scroll.getScrollY();
         NxModels.SystemSnapshot s = host.loadSystem();
         body.removeAllViews();
 
@@ -180,5 +182,6 @@ public final class NxSystemScreen extends FrameLayout {
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.topMargin = NxTheme.dp(c, 16);
         body.addView(footer, flp);
+        if (savedY > 0) scroll.post(() -> scroll.scrollTo(0, savedY));
     }
 }
