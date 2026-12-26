@@ -13,6 +13,7 @@
 #if defined(__ANDROID__)
 #include "../vka.h"
 #include "lsfg.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,6 +55,53 @@ struct lsfg_chain {
 // Entry points the replay's table (vka.h) does not carry
 #define LSFG_FNS(X) X(vkDestroyPipeline) X(vkDestroyPipelineLayout) X(vkDestroyDescriptorSetLayout) X(vkDestroyDescriptorPool) X(vkDestroyCommandPool)
 static struct { LSFG_FNS(VKA_DECL) } lk;
+static VkPipelineCache g_lsfg_pc;
+static int g_lsfg_pc_loaded;
+static void lsfg_pc_path(char *out, size_t cap) {
+    const char *t = getenv("DM_TEMP");
+    snprintf(out, cap, "%s/vk_lsfg_cache.bin", (t && *t) ? t : "/data/local/tmp");
+}
+static void lsfg_pc_init(void) {
+    if (g_lsfg_pc_loaded) return;
+    g_lsfg_pc_loaded = 1;
+    if (!vk.vkCreatePipelineCache) return;
+    char path[512]; lsfg_pc_path(path, sizeof path);
+    void *data = NULL; size_t sz = 0;
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        if (!fseek(f, 0, SEEK_END)) {
+            long len = ftell(f);
+            if (len > 32 && len < (32 << 20) && !fseek(f, 0, SEEK_SET)) {
+                data = malloc((size_t)len);
+                if (data && fread(data, 1, (size_t)len, f) == (size_t)len) sz = (size_t)len;
+                else { free(data); data = NULL; }
+            }
+        }
+        fclose(f);
+    }
+    VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = sz, .pInitialData = data};
+    if (vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_lsfg_pc) && data) {
+        ci.initialDataSize = 0; ci.pInitialData = NULL;
+        vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_lsfg_pc);
+    }
+    free(data);
+}
+static void lsfg_pc_save(void) {
+    if (!g_lsfg_pc || !vk.vkGetPipelineCacheData) return;
+    size_t sz = 0;
+    if (vk.vkGetPipelineCacheData(V.dev, g_lsfg_pc, &sz, NULL) || sz < 32 || sz > (32 << 20)) return;
+    void *data = malloc(sz);
+    if (!data) return;
+    if (!vk.vkGetPipelineCacheData(V.dev, g_lsfg_pc, &sz, data)) {
+        char path[512], tmp[528]; lsfg_pc_path(path, sizeof path); snprintf(tmp, sizeof tmp, "%s.tmp", path);
+        FILE *f = fopen(tmp, "wb");
+        if (f) {
+            if (fwrite(data, 1, sz, f) == sz) { fclose(f); rename(tmp, path); }
+            else { fclose(f); remove(tmp); }
+        }
+    }
+    free(data);
+}
 static int lk_load(void) {
     static int state;
     if (!state) {
@@ -129,7 +177,7 @@ static void pass_new(lsfg_chain *c, lpass *p, const lsfg_modules *mods, uint32_t
     if (!r) r = m ? vk.vkCreateShaderModule(V.dev, &mi, NULL, &sm) : VK_ERROR_INITIALIZATION_FAILED;
     VkComputePipelineCreateInfo pi = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = sm, .pName = "main"}, .layout = p->pl};
-    if (!r) r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &pi, NULL, &p->pipe);
+    if (!r) r = vk.vkCreateComputePipelines(V.dev, g_lsfg_pc, 1, &pi, NULL, &p->pipe);
     if (sm) vk.vkDestroyShaderModule(V.dev, sm, NULL);
     if (r) { VRED("lsfg: pipeline of shader %u: %d", id, r); c->bad = 1; }
 }
@@ -170,7 +218,7 @@ static void barrier(VkCommandBuffer cb, VkPipelineStageFlags src, VkAccessFlags 
     vk.vkCmdPipelineBarrier(cb, src, dst, 0, 1, &mb, 0, NULL, 0, NULL);
 }
 static void cbar(VkCommandBuffer cb) {   // one compute pass's writes before the next pass reads or overwrites them
-    barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+    barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 }
 static void run(VkCommandBuffer cb, const lpass *p, VkDescriptorSet s, uint32_t gx, uint32_t gy) {
@@ -190,6 +238,7 @@ static VkExtent2D halve(VkExtent2D e) { return (VkExtent2D){(e.width + 1) >> 1, 
 // ---------- The chain ----------
 lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_scale, VkImage outs[LSFG_MAX_GENERATIONS], VkImageView out_views[LSFG_MAX_GENERATIONS]) {
     if (!lk_load()) return NULL;
+    lsfg_pc_init();
     lsfg_chain *c = calloc(1, sizeof *c);
     if (!c) return NULL;
     lwriter w;
@@ -373,6 +422,7 @@ lsfg_chain *lsfg_chain_new(const lsfg_modules *mods, VkExtent2D ext, float flow_
         if (r) { VRED("lsfg: layout setup: %d", r); c->bad = 1; }
     }
     if (c->bad) { lsfg_chain_free(c); return NULL; }
+    lsfg_pc_save();
     VLOG("lsfg: chain %ux%u, flow %ux%u (scale %.2f): %d images, %d constant blocks", ext.width, ext.height, c->flow_ext.width, c->flow_ext.height, flow_scale, c->nimg, c->nubo);
     return c;
 }
@@ -415,7 +465,7 @@ int lsfg_chain_debug_images(lsfg_chain *c, lsfg_dbg_img *out, int max) {
 
 // LsfgChain::DispatchShared: mipmaps of the new frame, the 4 alpha stages at every level, beta
 void lsfg_chain_shared(lsfg_chain *c, VkCommandBuffer cb, uint64_t count) {
-    barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+    barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
     run(cb, &c->mip_pass, c->mip_sets[count % 2], groups(c->flow_ext.width, 6), groups(c->flow_ext.height, 6));
     for (int s = 0; s < ALPHA_STAGES; s++) {

@@ -13,6 +13,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -20,10 +23,16 @@ import java.util.function.Consumer;
  */
 public final class NxBuildsScreen extends FrameLayout {
     private static final String[] STAGES = {"Код", "Поиск", "Шейдеры", "Пак"};
+    private static final ExecutorService BG = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "galaxynx-builds-poll");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final NxHostActions host;
     private final Consumer<Boolean> onActiveChanged;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final AtomicBoolean loading = new AtomicBoolean(false);
     private final ScrollView scroll;
     private final LinearLayout body;
     private boolean polling;
@@ -34,17 +43,7 @@ public final class NxBuildsScreen extends FrameLayout {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!polling) return;
-            if (tabVisible) {
-                refresh();
-            } else {
-                // Lightweight badge-only check while on other tabs (zero offscreen View rebuilds)
-                NxModels.BuildsSnapshot snap = host.loadBuilds();
-                boolean activeNow = snap.active != null && ("running".equals(snap.active.state) || "paused".equals(snap.active.state));
-                if (activeNow != lastActive) {
-                    lastActive = activeNow;
-                    if (onActiveChanged != null) onActiveChanged.accept(activeNow);
-                }
-            }
+            refreshAsync(tabVisible);
             handler.postDelayed(this, tabVisible ? 1500L : 3000L);
         }
     };
@@ -105,13 +104,32 @@ public final class NxBuildsScreen extends FrameLayout {
     }
 
     public void refresh() {
+        refreshAsync(true);
+    }
+
+    private void refreshAsync(boolean renderBody) {
+        if (!loading.compareAndSet(false, true)) return;
+        BG.execute(() -> {
+            NxModels.BuildsSnapshot snap = null;
+            try {
+                snap = host.loadBuilds();
+            } finally {
+                loading.set(false);
+            }
+            if (snap == null) return;
+            final NxModels.BuildsSnapshot out = snap;
+            handler.post(() -> applySnapshot(out, renderBody));
+        });
+    }
+
+    private void applySnapshot(NxModels.BuildsSnapshot snap, boolean renderBody) {
         Context c = getContext();
-        NxModels.BuildsSnapshot snap = host.loadBuilds();
         boolean activeNow = snap.active != null && ("running".equals(snap.active.state) || "paused".equals(snap.active.state));
         if (activeNow != lastActive) {
             lastActive = activeNow;
             if (onActiveChanged != null) onActiveChanged.accept(activeNow);
         }
+        if (!renderBody) return;
 
         String sig = snapshotSignature(snap);
         if (sig.equals(lastSignature) && body.getChildCount() > 0) return;

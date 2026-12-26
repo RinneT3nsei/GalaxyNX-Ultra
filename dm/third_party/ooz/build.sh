@@ -22,6 +22,7 @@ case $MACHINE in
 	arm64|aarch64) ARCH=arm64; ARCH_FLAGS=;;   # ooz_neon.h: the SSE2 intrinsics the decoder uses, in NEON (ooz-arm64.patch)
 	*) echo "unoodle: not built on $(uname -m): ooz's decoder uses x86 SSE2 intrinsics, which this folder has for x86-64 and arm64 (ooz_neon.h) only"; exit 3;;
 esac
+case "$*" in *android*) ARCH_FLAGS="-march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4";; esac
 command -v patch >/dev/null 2>&1 || { echo "unoodle: the build needs the patch program on PATH"; exit 1; }
 sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 check() { [ "$(sum "$Z/$1")" = "$2" ] || { echo "unoodle: $Z/$1 is not the pinned upstream file (sha256 $2)"; exit 1; }; }

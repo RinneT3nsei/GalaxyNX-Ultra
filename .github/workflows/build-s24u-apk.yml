@@ -46,11 +46,6 @@ jobs:
           cache: pip
           cache-dependency-path: .github/requirements/lint.txt
 
-      - name: Set up .NET 10 SDK (for NativeAOT dmsh_xlate)
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
       - name: Install system build tools and Python packages
         run: |
           sudo apt-get update
@@ -74,7 +69,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /home/runner/.cache/s24u-stage/stage
-          key: s24u-stage-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ hashFiles('android/ondevice/**', 'dm/peanuts/pack_worker/**', 'dm/gfx/tools/dmsh_xlate_android/**', 'dm/third_party/zstd-zbic/**', 'dm/gfx/tools/vk_android_spv_native/**', 'dm/tools/rwspin_native/**', 'dm/third_party/ooz/**', 'peanuts/scripts/ondevice-stage.sh') }}
+          key: s24u-stage-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ hashFiles('android/ondevice/**', 'dm/peanuts/pack_worker/**', 'dm/gfx/tools/dmsh_xlate/**', 'dm/gfx/tools/dmsh_xlate_android/**', 'dm/third_party/ryujinx/src/**', 'dm/third_party/zstd-zbic/**', 'dm/gfx/tools/vk_android_spv_native/**', 'dm/tools/rwspin_native/**', 'dm/third_party/ooz/**', 'peanuts/scripts/ondevice-stage.sh') }}
+
+      - name: Set up .NET 10 SDK (for NativeAOT dmsh_xlate)
+        if: steps.stage-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
 
       - name: Build native on-device packer stage
         if: steps.stage-cache.outputs.cache-hit != 'true'
@@ -97,9 +98,13 @@ jobs:
           key: galaxynx-s24u-debug-keystore-v1
 
       - name: Ensure persistent debug.keystore exists
+        env:
+          NX_DEBUG_KEYSTORE_B64: ${{ secrets.NX_DEBUG_KEYSTORE_B64 }}
         run: |
           mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
+          if [ -n "$NX_DEBUG_KEYSTORE_B64" ]; then
+            printf '%s' "$NX_DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          elif [ ! -f ~/.android/debug.keystore ]; then
             keytool -genkeypair -v \
               -keystore ~/.android/debug.keystore \
               -storepass android \
@@ -113,27 +118,36 @@ jobs:
       - name: Build GalaxyNX Ultra S24 Ultra APK (arm64-v8a, minSdk 34, Release CMake, persistent debug key)
         run: |
           export NX_DEBUG_STORE="$HOME/.android/debug.keystore"
+          VER=$(tr -d '[:space:]' < peanuts/VERSION)
           cd android/app
           chmod +x gradlew
           ./gradlew assembleRelease \
             -PnxApp=peanuts \
             -PnxAppId=galaxynx \
             -PnxLabel="GalaxyNX Ultra" \
+            -PnxVersion="$VER" \
             -PnxVersionCode="${{ github.run_number }}" \
             -PnxGenericHost=true \
             -PnxMinSdk=34 \
             -PnxPackEngine=native \
             -PnxPackStage="$STAGE_WORK/stage" \
             --no-daemon
+          SRC_APK=$(ls build/outputs/apk/release/*.apk | head -n 1)
+          DST_APK="build/outputs/apk/release/GalaxyNX-Ultra-S24U-${VER}.apk"
+          if [ "$SRC_APK" != "$DST_APK" ]; then
+            mv -f "$SRC_APK" "$DST_APK"
+          fi
 
       - name: Verify APK native libraries and persistent signing certificate
+        env:
+          NX_DEBUG_KEYSTORE_B64: ${{ secrets.NX_DEBUG_KEYSTORE_B64 }}
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
           echo "Built APK: $APK"
           ls -lh "$APK"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apksig.txt
-          if ! grep -q "CN=GalaxyNX Ultra S24U" /tmp/apksig.txt; then
+          if [ -z "$NX_DEBUG_KEYSTORE_B64" ] && ! grep -q "CN=GalaxyNX Ultra S24U" /tmp/apksig.txt; then
             echo "ERROR: APK was NOT signed with the persistent GalaxyNX Ultra S24U keystore!"
             exit 1
           fi

@@ -12,6 +12,7 @@
     <RootNamespace>dmsh_xlate</RootNamespace>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <PublishAot>true</PublishAot>
+    <OptimizationPreference>Speed</OptimizationPreference>
     <RuntimeIdentifier>linux-bionic-arm64</RuntimeIdentifier>
     <!-- NativeAOT for bionic is built from the Mac with the NDK's clang (build.sh); the SDK calls that a cross-OS build -->
     <DisableUnsupportedError>true</DisableUnsupportedError>

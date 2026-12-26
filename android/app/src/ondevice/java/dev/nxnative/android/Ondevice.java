@@ -57,6 +57,14 @@ final class Ondevice {
         panel = new Panel(a);
     }
 
+    /** Releases the static Panel reference when MainActivity is destroyed so the Activity is not leaked. */
+    static void detach(MainActivity a) {
+        if (panel != null && panel.a == a) {
+            panel.detach();
+            panel = null;
+        }
+    }
+
     static Job activeJob(MainActivity a) {
         if (panel != null && panel.a == a && panel.job != null) return panel.job;
         File f = Job.remembered(a);

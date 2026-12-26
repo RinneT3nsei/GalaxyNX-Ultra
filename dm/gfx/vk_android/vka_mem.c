@@ -361,9 +361,8 @@ static int prot_runs(uintptr_t lo, uintptr_t hi, prun *out, int max) {
         nread++; hit = 0;
     }
     int n = snap_runs(lo, hi, out, max); nuse++;
-    // The check against the text, on hits only (a fresh read cannot be stale): the first 16, then every 64th. A difference is looked at up to 3 more times, 50 us apart:
-    // another thread's call can be in the text before its mark (nvn_dirty's mprotect, then prot_mark); a later look finds it marked (snap_valid fails), which is no fault
-    if (hit && (++nhit <= 16 || !(nhit & 63))) {
+    // The check against /proc/self/maps is diagnostic (DM_VK_MAPS=1,verify=1): skipping it by default avoids 16-80 ms of startup text parsing on frame 4
+    if (hit && VKA_ENV_OPT("DM_VK_MAPS", "verify", 0) && (++nhit <= 16 || !(nhit & 63))) {
         prun o2[MAXRUN_]; int n2 = 0, d = 0, differs = 0;
         for (int pass = 0; pass < 4; pass++) {
             if (pass) { struct timespec ts = {0, 50000}; nanosleep(&ts, NULL); }
@@ -436,7 +435,7 @@ static void unmap_placed(VkDeviceMemory m) { VkMemoryUnmapInfoKHR ui = {VK_STRUC
 // after vkUnmapMemory. Its first page still mapped (msync answers 0, ENOMEM when nothing is mapped there) counts as kept. Counted, never changed: a map the driver keeps
 // is the driver's to reuse. Reported in the maps thread's line ("CPU maps kept after vkUnmapMemory K of N")
 static _Atomic uint64_t g_um_n, g_um_kept;
-static void unmap_note(const void *p) { if (!p) return; atomic_fetch_add(&g_um_n, 1); if (!msync((void *)((uintptr_t)p & ~(uintptr_t)4095), 4096, MS_ASYNC)) atomic_fetch_add(&g_um_kept, 1); }
+static void unmap_note(const void *p) { if (!p || !VKA_ENV_OPT("DM_VK_MAPS", "verify", 0)) return; atomic_fetch_add(&g_um_n, 1); if (!msync((void *)((uintptr_t)p & ~(uintptr_t)4095), 4096, MS_ASYNC)) atomic_fetch_add(&g_um_kept, 1); }
 static void copy_readable(uint8_t *to, uintptr_t lo, const prun *r, int n) {   // the readable runs of [lo, ...) into to; the rest zero
     for (int i = 0; i < n; i++) { uint8_t *d = to + (r[i].lo - lo); size_t k = r[i].hi - r[i].lo; if (r[i].prot >= 0 && (r[i].prot & PROT_READ)) memcpy(d, (const void *)r[i].lo, k); else memset(d, 0, k); }
 }
@@ -749,16 +748,18 @@ static void unplace(const seg_t *sp) {
     // PEANUTS end
     swap_begin(s.lo, s.hi);
     prot_readonly(pr, npr);
-    uint8_t *t = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    // GalaxyNX S24U: allocate anonymous shadow with PLAT_GUEST_MAP so zero pages stay uncommitted and mremap(MREMAP_FIXED) moves non-zero pages into s.lo zero-copy
+    uint8_t *t = mmap(NULL, n, PROT_READ | PROT_WRITE, PLAT_GUEST_MAP, -1, 0);
     if (t != MAP_FAILED)
         for (int k = 0; k < npr; k++) {
             if (pr[k].prot < 0 || !(pr[k].prot & PROT_READ)) continue;
-            for (uintptr_t a = pr[k].lo; a < pr[k].hi; a += 4096) {   // PEANUTS: single-pass read + non-zero bitmap
-                uint64_t pg[512], o = 0; memcpy(pg, (const void *)a, 4096);
-                for (int j = 0; j < 512 && !o; j++) o |= pg[j];
+            for (uintptr_t a = pr[k].lo; a < pr[k].hi; a += 4096) {
+                const uint64_t *src = (const uint64_t *)a;
+                uint64_t o = 0;
+                for (int j = 0; j < 512; j += 4) { o |= src[j] | src[j + 1] | src[j + 2] | src[j + 3]; if (o) break; }
                 if (o) {
                     size_t idx = (a - s.lo) >> 12;
-                    memcpy(t + (a - s.lo), pg, 4096);
+                    memcpy(t + (a - s.lo), (const void *)a, 4096);
                     if (nz) nz[idx >> 6] |= 1ull << (idx & 63);
                     nz_cnt++;
                 }
@@ -790,21 +791,27 @@ static void unplace(const seg_t *sp) {
         VRED_ONCE("giving back pool memory %#lx+%#zx: no anonymous pages with its bytes: they are lost", (unsigned long)s.lo, n);
         sw_mmap_fixed(s.lo, n);
     } else {
-        void *dst = sw_mmap_fixed(s.lo, n);
-        if (dst == MAP_FAILED) {
-            VRED_ONCE("giving back pool memory %#lx+%#zx: fixed map failed (errno %d)", (unsigned long)s.lo, n, errno);
-        } else if (nz_cnt) {   // PEANUTS begin: copy only non-zero pages back into fresh anonymous memory
-            if (!nz || nz_cnt == npages) memcpy(dst, t, n);
-            else for (size_t w = 0; w < nbm; w++) {
-                uint64_t bits = nz[w];
-                while (bits) {
-                    int b = __builtin_ctzll(bits); bits &= bits - 1;
-                    size_t off = ((w << 6) + (size_t)b) << 12;
-                    memcpy((uint8_t *)dst + off, t + off, 4096);
+        // GalaxyNX S24U: zero-copy move of t onto s.lo via mremap(MREMAP_FIXED); falls back to fixed mmap + sparse copy if kernel refuses
+        long mr = syscall(__NR_mremap, t, n, n, MREMAP_MAYMOVE | MREMAP_FIXED, s.lo);
+        if (mr == (long)s.lo) {
+            plat_mem_name_guest((void *)s.lo, n);
+        } else {
+            void *dst = sw_mmap_fixed(s.lo, n);
+            if (dst == MAP_FAILED) {
+                VRED_ONCE("giving back pool memory %#lx+%#zx: fixed map failed (errno %d)", (unsigned long)s.lo, n, errno);
+            } else if (nz_cnt) {
+                if (!nz || nz_cnt == npages) memcpy(dst, t, n);
+                else for (size_t w = 0; w < nbm; w++) {
+                    uint64_t bits = nz[w];
+                    while (bits) {
+                        int b = __builtin_ctzll(bits); bits &= bits - 1;
+                        size_t off = ((w << 6) + (size_t)b) << 12;
+                        memcpy((uint8_t *)dst + off, t + off, 4096);
+                    }
                 }
             }
-        }   // PEANUTS end
-        munmap(t, n);
+            munmap(t, n);
+        }
     }
     if (s.fd_alias) seg_free(&s, waited, fence);
     if (elsewhere) {
@@ -979,6 +986,19 @@ enum { NLC = 1024 };   // direct-mapped by 64 KiB block of the address: the leve
 typedef struct { uint64_t gen; seg_t s[NLC]; uintptr_t ng[NLC][2]; } lcache;
 _Static_assert(NLC == 1 << (64 - 54), "lookup hashes into the top 10 bits");
 static __thread lcache *t_lc;
+static pthread_key_t g_lc_key;
+static pthread_once_t g_lc_once = PTHREAD_ONCE_INIT;
+static void lc_dtor(void *p) { free(p); }
+static void lc_key_init(void) { pthread_key_create(&g_lc_key, lc_dtor); }
+static lcache *lc_thread_get(void) {
+    lcache *c = t_lc;
+    if (!c) {
+        pthread_once(&g_lc_once, lc_key_init);
+        c = calloc(1, sizeof *c);
+        if (c) { t_lc = c; pthread_setspecific(g_lc_key, c); }
+    }
+    return c;
+}
 // The recording thread's cache outside TLS: a __thread variable of a dlopen'ed library is reached through the dynamic TLS descriptor resolver at every access, and the
 // lookups run ~10 times a draw (profile p2: the lookup 8 % of the replay thread, the resolver in it). The first thread that records a submission (vka_mem_rec_thread) owns it
 // for the life of the process; any other thread keeps its own TLS cache, so the global one is only ever touched by its owner (DM_VK_LC_GLOBAL=0: TLS for every thread)
@@ -990,7 +1010,7 @@ void vka_mem_rec_thread(void) {
 static const seg_t *lookup(uintptr_t a, seg_t *tmp) {   // the segment holding a, or NULL
     lcache *c;
     if (__builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed)) c = &g_rlc;
-    else { c = t_lc; if (!c) c = t_lc = calloc(1, sizeof *c); }
+    else c = lc_thread_get();
     uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
     unsigned li = (unsigned)((uint64_t)(a >> 16) * 0x9E3779B97F4A7C15ull >> 54);
     seg_t *e = c ? &c->s[li] : NULL;

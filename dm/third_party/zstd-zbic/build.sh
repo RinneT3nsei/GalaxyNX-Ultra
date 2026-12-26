@@ -6,10 +6,11 @@ OUT=${1:?usage: build.sh <output library> [compiler and flags...]}; shift
 [ $# -gt 0 ] || set -- cc
 Z=$(cd "$(dirname "$0")" && pwd)
 case $(uname -s) in Darwin) SHARED="-dynamiclib";; *) SHARED="-shared -Wl,-Bsymbolic -Wl,-soname,$(basename "$OUT")";; esac
-for a in "$@"; do case $a in --target=*android*) SHARED="-shared -Wl,-Bsymbolic -Wl,-soname,$(basename "$OUT") -Wl,-z,max-page-size=16384";; esac; done
+OPT="-O2"
+for a in "$@"; do case $a in --target=*android*) SHARED="-shared -Wl,-Bsymbolic -Wl,-soname,$(basename "$OUT") -Wl,-z,max-page-size=16384"; OPT="-O3 -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4";; esac; done
 # Only zbic_decompress and zbic_error_name are exported (-fvisibility=hidden, zstd's own API hidden too), and the library binds its calls to itself, so a
 # stock libzstd in the same process neither sees nor replaces the ZBIC table reader. The prefix map keeps this machine's paths out of the library.
-"$@" $SHARED -fPIC -O2 -DNDEBUG -fvisibility=hidden -ffile-prefix-map="$Z"=zstd-zbic \
+"$@" $SHARED -fPIC $OPT -DNDEBUG -fvisibility=hidden -ffile-prefix-map="$Z"=zstd-zbic \
   -DZSTD_LEGACY_SUPPORT=0 -DZSTD_DISABLE_ASM -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -DZSTDLIB_VISIBLE= -DZSTDERRORLIB_VISIBLE= -DXXH_NAMESPACE=ZBIC_ \
   -o "$OUT" \
   "$Z/lib/common/debug.c" "$Z/lib/common/error_private.c" "$Z/lib/common/fse_decompress.c" "$Z/lib/common/xxhash.c" "$Z/lib/common/zstd_common.c" \

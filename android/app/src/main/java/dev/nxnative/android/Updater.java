@@ -104,11 +104,13 @@ final class Updater {
     static boolean available(Context c) { return !sources(c).isEmpty(); }
 
     static final String PEANUTS_REPO = "igawa6/peanuts-native";   // PEANUTS: where the Peanuts app's releases are published
+    static final String GALAXYNX_REPO = "RinneT3nsei/GalaxyNX-Ultra";   // GalaxyNX Ultra (S24 Ultra) releases
 
     /** The sources this app asks, in order: UpdateCheck.SOURCES in the release app, those update.txt names in a test app (none without it) */
     static List<UpdateCheck.Source> sources(Context c) {
         java.util.Map<String, String> o = override(c);
         List<UpdateCheck.Source> l = new ArrayList<>();
+        if (o.isEmpty() && BuildConfig.APPLICATION_ID.equals("dev.nxnative.android.galaxynx")) { l.add(UpdateCheck.github(GALAXYNX_REPO)); return l; }
         if (o.isEmpty() && !BuildConfig.NX_PEANUTS_ID.isEmpty() && BuildConfig.APPLICATION_ID.equals("dev.nxnative.android.peanuts")) { l.add(UpdateCheck.github(PEANUTS_REPO)); return l; }   // PEANUTS: official APKs update the standard package; side-by-side builds need update.txt
         if (o.containsKey("repo")) l.add(UpdateCheck.github(o.get("repo")));
         if (o.containsKey("forgejo")) l.add(UpdateCheck.forgejo(o.get("forgejo")));
@@ -139,7 +141,7 @@ final class Updater {
         URL u = new URL(url);
         if (!"https".equals(u.getProtocol())) throw new Failure("not an https link: " + url);
         HttpsURLConnection c = (HttpsURLConnection) u.openConnection();
-        c.setRequestProperty("User-Agent", "PeanutsNative-updater");
+        c.setRequestProperty("User-Agent", "GalaxyNXUltra-updater");
         c.setRequestProperty("Accept", accept);
         if (fresh) {
             c.setRequestProperty("Cache-Control", "no-cache");

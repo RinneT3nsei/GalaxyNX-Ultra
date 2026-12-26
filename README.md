@@ -1,38 +1,56 @@
-<h1 align="center">Peanuts Native</h1>
+<h1 align="center">GalaxyNX Ultra</h1>
 
 <p align="center">
-  Nintendo Switch games running natively on Android dual-screen handhelds, with a live companion on the second screen.
+  <b>Native ARM64 Nintendo Switch runtime engineered exclusively for Samsung Galaxy S24 Ultra</b><br>
+  Snapdragon 8 Gen 3 (SM8650-AC) · Adreno 750 · 12 GB RAM · Android 14–16 · One UI 7 Dark
 </p>
 
 <p align="center">
-  <img alt="status" src="https://img.shields.io/badge/release-0.2.2.1-brightgreen"> <!-- PEANUTS -->
-  <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue">
-  <img alt="platform" src="https://img.shields.io/badge/platform-Android%2013%2B-green">
+  <img alt="release" src="https://img.shields.io/badge/base-0.2.2.1-54A8FF?style=flat-square">
+  <img alt="device" src="https://img.shields.io/badge/device-Samsung%20Galaxy%20S24%20Ultra-1428A0?style=flat-square">
+  <img alt="soc" src="https://img.shields.io/badge/SoC-Snapdragon%208%20Gen%203%20%2F%20Adreno%20750-E63946?style=flat-square">
+  <img alt="platform" src="https://img.shields.io/badge/Android-14%E2%80%9316%20(API%2034%2B)-2EA043?style=flat-square">
+  <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square">
 </p>
 
-<div align="center">
-  <a href="https://discord.gg/r6vBWKAqCK"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>&nbsp;<a href="https://ko-fi.com/igawa6"><img src="https://img.shields.io/badge/Support_me_on_Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
-</div>
+<p align="center">
+  Built on the extraordinary work of <a href="https://github.com/igawa6/peanuts-native"><b>Peanuts Native</b></a> by <b>igawa6</b>, <b>davdxpx</b>, <b>intermission88</b>, and its community.<br>
+  <a href="https://github.com/igawa6/peanuts-native"><img src="https://img.shields.io/badge/Upstream-igawa6%2Fpeanuts--native-181717?style=for-the-badge&logo=github&logoColor=white" alt="Upstream Peanuts Native"></a>&nbsp;<a href="https://discord.gg/r6vBWKAqCK"><img src="https://img.shields.io/badge/Peanuts_Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Peanuts Native Discord"></a>&nbsp;<a href="https://ko-fi.com/igawa6"><img src="https://img.shields.io/badge/Support_igawa6_on_Ko--fi-F16061?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support igawa6 on Ko-fi"></a>
+</p>
 
-> [!NOTE]
-> Peanuts Native is in development. The current release is on the [releases page](https://github.com/igawa6/peanuts-native/releases). It is not affiliated with Nintendo.
+> [!IMPORTANT]
+> **GalaxyNX Ultra** is a specialized single-device fork of [**igawa6/peanuts-native**](https://github.com/igawa6/peanuts-native) stripped of non-Adreno / non-Qualcomm fallbacks and tuned down to the silicon level for **Samsung Galaxy S24 Ultra (Snapdragon 8 Gen 3, Adreno 750, Android 14–16)**. It is not affiliated with Nintendo or Samsung.
+>
+> All core emulation/rewriting architecture, Vulkan replay, on-device shader tooling, and 197 game profiles originate from **Peanuts Native**, **Banana Native**, and **nxnative**. Please support the original creators — see [Credits, Upstream & Acknowledgments](#credits-upstream--acknowledgments).
 
 ## Contents <!-- PEANUTS -->
 
-[Supported games](#supported-games) | [Features](#features) | [What you need](#what-you-need) | [Getting started](#getting-started) | [Settings](#settings-worth-knowing) | [Companions](#companions) | [FAQ](#faq) | [Contributing](#contributing) | [Credits](#credits-and-license) <!-- PEANUTS -->
+[What makes GalaxyNX Ultra different](#what-makes-galaxynx-ultra-different) | [Supported games](#supported-games) | [Upstream features](#features) | [What you need](#what-you-need) | [Getting started](#getting-started) | [Settings](#settings-worth-knowing) | [Building from GitHub Actions](#building-from-github-actions) | [FAQ](#faq) | [Credits & License](#credits-upstream--acknowledgments) <!-- PEANUTS -->
 
-## What it is
+## What makes GalaxyNX Ultra different
 
-Peanuts Native turns a dump of a Switch 1 game you own into an Android app on your phone. It is not an emulator. The
-game's own ARM64 code is rewritten to run directly on the phone's CPU, its graphics are replayed on Vulkan, and its
-shaders are translated on the device. Everything happens on the phone: you pick the game file, tap Build, and play.
+GalaxyNX Ultra is not a general-purpose Android build — it removes legacy/non-Qualcomm paths (Mali, PanVK, Xclipse, Adreno 6xx/7xx-old workarounds) and focuses 100% of its native compiler, Vulkan replay, thread scheduling, shader builder, and UI engineering on the **Galaxy S24 Ultra**:
 
-On a dual-screen handheld such as the AYN Thor, the game plays on the top screen and the bottom screen shows a
-companion for that game: a map, your party, items or quests, read live from the running game and touchable. Companions
-use the same package format as [Eden Duo](https://github.com/igawa6/eden-duo), so every Eden Duo companion works here
-too.
+### 1. Silicon-tuned native engine (Snapdragon 8 Gen 3 / Adreno 750)
+- **ARMv8.6-A + Cortex-X4 + ThinLTO:** `libnxhost.so`, `libnximport.so`, and all native on-device packer tools compile with `-O3 -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -mno-outline-atomics -flto=thin` and `--gc-sections`, keeping `-fno-optimize-sibling-calls` scoped strictly to the host runtime core (never de-optimizing AES/LZ4/MbedTLS).
+- **Thermal-aware KGSL GPU floor (`DM_VK_GPU_FLOOR_THERMAL`):** Automatically releases the Adreno 750 minimum clock floor when Android's thermal status reaches `MODERATE` and restores it cleanly when cooled, preventing 70°C+ thermal throttle cliffs in heavy Unreal Engine titles like *Hogwarts Legacy*.
+- **4-Cluster Snapdragon 8 Gen 3 thread pinning:** Maps game/renderer threads across `cpu7` (Cortex-X4 3.39 GHz), `cpu4-6` (Cortex-A720 3.15 GHz), and `cpu2-3` (Cortex-A720 2.96 GHz), while keeping background I/O, PSO workers, and log threads isolated on `cpu0-1` (Cortex-A520).
+- **Fast Vulkan dirty-page scanning & zero-alloc texture sync:** 64-page (256 KiB) block-generation summaries + O(1) range bounding box in `nvn_dirty.c`, allocation-free overlap predicates + ARMv8 hardware CRC32 hashing in `vka_tex.c`, zero-copy `mremap(MREMAP_FIXED)` page unplacement + zero-leak TLS in `vka_mem.c`, and deferred `.parts.delta` PSO cache folding.
+- **LSFG & Audio polish:** Persistent Vulkan `VkPipelineCache` for Lossless Scaling frame generation (`vk_lsfg_cache.bin`), direct 1:1 `vkCmdCopyImage` framegen copies, 2-segment ring-buffer audio copies, and Knuth backward-shift deletion in the HLE handle map.
+
+### 2. Accelerated on-device shader & game builder
+- **6 fast-core worker scheduling:** `nxpack_worker` pins shader compilation workers exclusively to the 6 big+prime cores (`cpu2-7`) while idle, and immediately yields to `cpu0-1` at `nice 19` if a game launches.
+- **ARMv8 hardware AES & NativeAOT Speed:** Hardware `vaesdq_u8`/`vaesimcq_u8` 4-block unrolled AES decryption for Unreal `.pak` indexes, `<OptimizationPreference>Speed</OptimizationPreference>` for `libdmsh_xlate.so`, dynamic `DMSH_VK_BATCH` scaling (up to 256 for 65k-shader games), zstd level 1, and buffered 256 KiB asset extraction.
+- **100% shader & save ABI compatibility:** Existing shader libraries (`DMSH_VK_ABI` / `DMSH_VK_CHAIN`) and game saves remain fully compatible across updates.
+
+### 3. Samsung One UI 7 Dark & Material Design 3 UI
+- **Unified One UI 7 Dark interface:** Rebuilt launcher shell (`NxShell`), Console Hero Library, Game Hub, async Builds Command Center (with live SoC temperature & RAM), Adreno Driver Manager (with Adreno GPU compatibility tags), and centered in-game Command Deck + Obsidian HUD.
+- **Quality-of-life upgrades:** Universal aspect-ratio screen fit (`Auto` / `Fit` / `Stretch`), pre-build shader pack `.zip` import before initial compilation, searchable 197-game catalog, byte-bounded 16 MB cover cache, zero-leak Activity lifecycle, and persistent APK upgrade signing (`dev.nxnative.android.galaxynx`).
 
 ## Supported games
+
+<details>
+<summary><b>Full list of 197 supported games (click to expand)</b></summary>
 
 <!-- PEANUTS begin: the Supported games table, written by peanuts/scripts/games_catalog.py from peanuts/games.tsv, peanuts/release-titles.txt and the profiles. Edit peanuts/games.tsv, not this table -->
 
@@ -240,11 +258,11 @@ Peanuts Native 0.2.2.1 includes 197 games. The Companion column shows whether a 
 
 <!-- PEANUTS end: the Supported games table -->
 
-0.2.2.1 was checked on an AYN Thor (Adreno 740): a build from scratch of DAVE THE DIVER, the game 0.2.2 stopped at "Making shaders for this phone", made its shaders and finished. 0.2.2 was checked there before: the update from 0.2.1 kept every build kit and the games' history, and Super Mario Odyssey and Mario Kart 8 Deluxe were played at 60 fps along their whole test route.
+</details>
 
 ## Features <!-- PEANUTS -->
 
-What Peanuts Native has beyond running a game, and who made it. Everyone's work is under [Credits](#credits-and-license). <!-- PEANUTS: the features table -->
+GalaxyNX Ultra inherits every core runtime, mod, cheat, local co-op, and build-pipeline feature from **Peanuts Native**. Everyone's work is honored in [Credits, Upstream & Acknowledgments](#credits-upstream--acknowledgments). <!-- PEANUTS: the features table -->
 
 <details> <!-- PEANUTS: folded -->
 <summary><b>All features and who made them</b></summary>
@@ -323,109 +341,89 @@ What Peanuts Native has beyond running a game, and who made it. Everyone's work 
 
 ## What you need
 
-- An Android phone or handheld. A dual-screen Android handheld is recommended: the companion runs on its second
-  screen. Peanuts Native is developed and tested on the AYN Thor. On a single-screen phone the game runs too, without
-  the companion.
-- Android 13 or later, a Snapdragon GPU with Vulkan 1.3, and 12 GB of RAM recommended (less is fine
-  when the game runs fine on your phone). A Turnip Vulkan driver is
-  recommended; the app can download one.
-- Android 12 (experimental): the app installs and opens, and the library, settings, imports and saves work, but games
-  need Android 13. Starting a game says so. <!-- PEANUTS: Android 12 support (app only) -->
-- Free storage for the game and its build. Plan for the size of the game plus a few GB.
-- Your own `prod.keys`, your own firmware dump (a folder or a `.zip`) and your own game dump (NSP, XCI, either compressed
-  as NSZ or XCZ, or a dump folder), with its update. <!-- PEANUTS: .nsz and .xcz (issue #149) -->
+- **Samsung Galaxy S24 Ultra** (`SM-S928*`, Snapdragon 8 Gen 3 / Adreno 750, 12 GB RAM, Android 14–16 / API 34+).
+- **GPU Driver:** Mesa Turnip (e.g. `Turnip T31v2` / `v25.x` for Adreno 750) or Qualcomm Adreno `v886.6+` — downloadable directly inside the **Драйверы** tab with Adreno GPU compatibility labels.
+- **Free storage:** Plan for the size of each game plus 2–6 GB for rewritten code and translated Vulkan shaders (enable **Direct NSP/XCI loading** in System to save space).
+- **Your own console files:** Your own `prod.keys`, your own Switch firmware dump (folder or `.zip`), and your own game dumps (`NSP`, `XCI`, `NSZ`, `XCZ`, or `.nup`) with updates/DLC.
 
 ## Your keys and games
 
-Peanuts Native only runs games you dumped from your own console, with keys from that console. It contains no Nintendo
-code, firmware or keys, never downloads any, and does not link to places that offer them. Nobody from this project
-will ever ask you for money, keys or game files.
+GalaxyNX Ultra only runs games dumped from a console you own, with keys from that console. It contains no Nintendo
+code, firmware, or keys, never downloads any, and never links to places that offer them.
 
 ## Getting started
 
-1. Install the APK and allow All files access when asked.
-2. On the first screen, add your **Keys** (`prod.keys`), pick your **Game folder**, and add your **Firmware**. Both
-   keys and firmware are needed before the first build. A build folder is optional (Settings, Library, **Build
-   folder**): pick one, on the phone or the microSD card, to keep every build there, organized by title ID.
-3. Open a game from the library and tap **Build**. The app imports the game, rewrites its code, translates its
-   shaders and installs its companion. Most games take 5 to 40 minutes on the Thor.
-4. Tap the game to play. The companion starts on the bottom screen.
-
-Hold a game's cover to open its own page: picture and speed settings, mods, the companion, saves and storage.
-After an app update, rebuilding every game is strongly recommended: hold the cover, open **Storage**, tap
-**Build again**, then **Rebuild**.
+1. Download the latest `GalaxyNX-Ultra-S24U-*.apk` from [GitHub Actions](https://github.com/RinneT3nsei/GalaxyNX-Ultra/actions/workflows/build-s24u-apk.yml) or [Releases](https://github.com/RinneT3nsei/GalaxyNX-Ultra/releases) and install it.
+2. Complete the first-run setup wizard: grant **All files access**, import your **`prod.keys`**, install your **Firmware**, and pick your **Games folder** (and optional Updates/DLC folder).
+3. Tap **Собрать (Build)** on any supported game — or tap **Импорт (Import)** before building if you already exported a shader pack `.zip`.
+4. Tap **Играть (Play)** once the build finishes.
 
 ## Settings worth knowing
 
-- **Console mode**: Docked or Handheld, for all games in Settings and per game on its page. It can also be changed
-  while the game runs, from the in-game panel.
-- **Resolution scale** (first version): 0.5x to 2x of the size the game draws at. Not every effect follows it.
-- **Mods & Cheats**: hold the cover, then **Mods & Cheats**. Add cheats or mods from a file, zip or folder; each one
-  has its own switch, also in the in-game panel's **Mods** tab. A mod that changes the game's code gets its own build,
-  and **Play** waits for it, so a modded save never opens without its mod. <!-- PEANUTS: issue #514 -->
-- **Saves**: back up, restore, import and **Delete save data** on the game's **Saves** tab.
-- **Saves folder**: Settings › Library › Add folder › **Saves** puts every game's save in one folder you pick, each in a
-  folder named after its title ID (`0100…`), so a sync app such as Syncthing can reach them. Your saves are copied there first
-  (nothing is deleted), and a game with a different save in each place asks which one to keep. **Turn off** copies them back
-  the same way. A game with its own save folder (its **Folders**) keeps that one. Needs All files access. Beside each save the app
-  keeps working files that a sync app should leave out: `*.lock`, `*.work`, `*.new`, `*.re`, `*.restore`, `*.restore-set`, `*.old`,
-  `*.pend1`, `*.pend2` and `.*.copying` (in Syncthing, the folder's Ignore Patterns). <!-- PEANUTS -->
+- **Screen Fit (`Авто` / `По экрану` / `Растянуть`):** Automatically adapts native aspect-ratio capable games to the S24 Ultra display without cropping HUD elements, or lets you choose strict 16:9 / Stretch per game.
+- **Console mode & Resolution scale:** Switch between Docked and Handheld and scale rendering from 0.5x to 2x globally or per game (also live from the in-game menu).
+- **Lossless Scaling Frame Generation (LSFG):** Optional compute-shader frame generation with persistent Vulkan pipeline caching on Adreno 750 (`Lossless.dll` supplied by user).
+- **Mods & Cheats:** Full support for RomFS/ExeFS mods, `.pchtxt`, exlaunch hooks, and `.mncf`/Atmosphère cheats.
+- **Saves folder:** Put every game's save in one shared folder organized by title ID (`0100…`) for Syncthing or backups. Beside each save the app keeps working files that a sync app should leave out: `*.lock`, `*.work`, `*.new`, `*.re`, `*.restore`, `*.restore-set`, `*.old`, `*.pend1`, `*.pend2` and `.*.copying` (in Syncthing, the folder's Ignore Patterns). <!-- PEANUTS -->
 
-A game can also be built on a computer and copied to the device. On Windows and Linux,
-[Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder), the official Peanuts Native Builder, does it
-in one window: drop the game on it, and it builds the game and copies it to the device over USB. Get it from its
-[latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest). On macOS a script does the
-same: see [BUILDER.md](peanuts-docs/development/BUILDER.md). <!-- PEANUTS: builder paragraph trimmed -->
+A game can also be built on a computer and copied to the phone using the upstream
+[Peanuts Native Builder](https://github.com/davdxpx/peanuts-native-builder) ([latest release](https://github.com/davdxpx/peanuts-native-builder/releases/latest)), or on macOS via [BUILDER.md](peanuts-docs/development/BUILDER.md).
 
-## Companions
+## Building from GitHub Actions
 
-Open Settings, then Screens, then Dual-screen companions, to see every companion and every release of it. You can install, update, remove or
-roll back to an earlier release, and each download is checked against its published checksum before it is used.
-Without the internet, **Install from file** there takes a companion's `.dsmod.zip` from the device, with the same checks. A
-game without a companion shows its live stats on the bottom screen, or its cover, or leaves the screen to Android
-(Settings, Screens, **Games without a companion**). Companion screens give haptic feedback when you
-tap them.
+This repository ships with a dedicated workflow (`.github/workflows/build-s24u-apk.yml`) that compiles the S24 Ultra ARMv8.6-A/ThinLTO host, native on-device packer stage, and signed release APK (`GalaxyNX-Ultra-S24U-<version>.apk`):
 
-The companions themselves are published in
-[eden-duo-companions](https://github.com/igawa6/eden-duo-companions), with screenshots and what each one shows.
+- **Persistent upgrade signature:** By default the workflow caches a persistent `CN=GalaxyNX Ultra S24U` keystore so new APKs install cleanly over previous builds without losing data. For permanent cross-eviction signing, add a base64-encoded keystore as repository secret `NX_DEBUG_KEYSTORE_B64`.
+- **Automated verification:** Every push runs the full `peanuts/tests` suite, CMake/CTest importer tests, Vulkan ABI & floor-guard checks, and `test_galaxynx_ui.py`.
 
 ## FAQ
 
-**Is this piracy?** No. It runs only a dump of a game you own, made from your own console, and ships no game code,
-firmware or keys.
+**Is this piracy?** No. It runs only a dump of a game you own, made from your own console, and ships no game code, firmware, or keys.
 
-**My game update is different from the table. Will it work?** The game's page tells you. Some games support more than
-one update; others need the exact one listed. For an unsupported update the app asks before building, and the result
-may not start.
+**Will this work on non-S24 Ultra phones?** No — GalaxyNX Ultra intentionally targets Snapdragon 8 Gen 3 / Adreno 750 (`armv8.6-a`, Android 14+ / API 34+). For all other Android phones, tablets, and dual-screen handhelds (such as the AYN Thor), use the official upstream [**Peanuts Native**](https://github.com/igawa6/peanuts-native).
 
-**Can I share my built game or its shaders?** No. Both are made from your own game's files. Share nothing derived
-from a game, and point other players to their own dump instead.
-
-**Does the companion slow the game down?** Very little. The games above hold their frame rate with the companion
-running.
+**Can I share my built game or its shaders?** No. Both are derived from your own game files.
 
 More questions and troubleshooting: [Questions and answers](peanuts-docs/players/faq/README.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for adding a game, fixing a bug and testing on a device. Run
-`sh peanuts/scripts/install-hooks.sh` once after cloning.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for upstream conventions and game-profile workflows.
 
-## Credits and license
+---
 
-Peanuts Native is based on [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) by moceure, built on
-[nxnative](https://github.com/seedds/nxnative) by seedds (MIT). The companion runtime and package format come from
-[Eden Duo](https://github.com/igawa6/eden-duo).
+## Credits, Upstream & Acknowledgments
 
-Some fixes are adapted from [nx2android](https://github.com/shirai91/nx2android) (MIT). Cheat files use the `.mncf` format
-library of [Mistel](https://github.com/davdxpx/mistel) by davdxpx and the Mistel contributors (MIT). Miis are drawn with
-[vee](https://github.com/j0lol/vee) and [bcdec](https://github.com/iOrange/bcdec) (both MIT). Animal Crossing: New
-Horizons' 60 fps choice uses [ACNH 60 FPS + SpeedFix](https://github.com/tmouh/acnh-60fps) v1.4.5 by tmouh
-(CC BY-NC 4.0). Frame generation is ported from Eden and lsfg-vk. <!-- PEANUTS: credits trimmed 2026-12-01 -->
+> **GalaxyNX Ultra stands on the shoulders of giants.**
+> Almost the entire native Switch rewriting architecture, Vulkan renderer, HLE kernel/OS/audio/FS runtime, on-device shader translator, mod/cheat engine, and all 197 game profiles were created by the **Peanuts Native**, **Banana Native**, and **nxnative** teams and their open-source community.
+>
+> **If you enjoy GalaxyNX Ultra, please star their repositories, join their Discord, and support the original developers directly!**
 
-### Contributors <!-- PEANUTS -->
+### Upstream Foundations
 
-Everyone who brought code, games and tools to Peanuts Native, with what they made. The pull requests are named for the larger contributions. Thank you all. <!-- PEANUTS: the credits by person -->
+| Project | Authors / Maintainers | Role in GalaxyNX Ultra |
+|---|---|---|
+| [**Peanuts Native**](https://github.com/igawa6/peanuts-native) | **igawa6**, **davdxpx**, **intermission88**, **tapionallanaire** & community | Direct upstream fork base: 197 game profiles, on-device builder & incremental reuse, build kits, mods/cheats, Peanuts Local/Online, HUD/overlay, and Android runtime improvements. ([Discord](https://discord.gg/r6vBWKAqCK) · [Ko-fi](https://ko-fi.com/igawa6)) |
+| [**Banana Native**](https://git.eden-emu.dev/moceure/BananaNative) | **moceure** | Android Vulkan replay backend, on-device NativeAOT shader translation pipeline, and Android launcher architecture. |
+| [**nxnative**](https://github.com/seedds/nxnative) | **seedds** (MIT) | Original native ARM64 Switch code rewriter, HLE runtime, and NVN/Vulkan foundation. |
+| [**Eden Duo**](https://github.com/igawa6/eden-duo) & [**Eden**](https://git.eden-emu.dev/) | **igawa6** & Eden Emulator Project | Companion runtime & package format, and Lossless Scaling (`lsfg`) compute-shader frame generation port (with [**lsfg-vk**](https://github.com/PancakeTAS/lsfg-vk)). |
+
+### Third-Party Libraries, Fixes & Tools
+
+- [**Ryujinx**](https://github.com/Ryujinx/Ryujinx) (`Ryujinx.Graphics.Shader`, MIT) — Maxwell-to-SPIR-V shader translator powering `libdmsh_xlate.so`.
+- [**SPIRV-Tools**](https://github.com/KhronosGroup/SPIRV-Tools) (Apache-2.0) — SPIR-V validation & tooling.
+- [**nx2android**](https://github.com/shirai91/nx2android) by **shirai91** (MIT) — Android compatibility fixes.
+- [**Mistel**](https://github.com/davdxpx/mistel) by **davdxpx** & contributors (MIT) — `.mncf` cheat format library.
+- [**vee**](https://github.com/j0lol/vee) & [**bcdec**](https://github.com/iOrange/bcdec) (MIT) — Mii rendering and BC texture decoding.
+- [**ACNH 60 FPS + SpeedFix**](https://github.com/tmouh/acnh-60fps) v1.4.5 by **tmouh** (CC BY-NC 4.0) — *Animal Crossing: New Horizons* 60 fps patch.
+- [**ooz**](https://github.com/powzix/ooz) (GPL-3.0-or-later), [**zstd**](https://github.com/facebook/zstd) (BSD-3-Clause), [**Capstone**](https://www.capstone-engine.org/) (BSD), [**LZ4**](https://github.com/lz4/lz4) (BSD-2-Clause), and [**MbedTLS**](https://github.com/Mbed-TLS/mbedtls) (Apache-2.0 / GPL-2.0-or-later).
+
+### Upstream Peanuts Native Contributors <!-- PEANUTS -->
+
+Every contributor who built the code, game profiles, graphics fixes, and tools inherited from Peanuts Native. Thank you all! <!-- PEANUTS: the credits by person -->
+
+<details>
+<summary><b>Full list of upstream Peanuts Native contributors (click to expand)</b></summary>
 
 <!-- PEANUTS begin: the contributors, written by peanuts/scripts/credits.py from peanuts/contributors.tsv. Edit that file, not this part -->
 
@@ -1328,7 +1326,8 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 <!-- PEANUTS end: the contributors -->
 
+</details>
+
 ### License <!-- PEANUTS -->
 
-The project is licensed GPL-3.0-or-later. Bundled components keep their own licenses: see `android/NOTICE.md` and
-`dm/third_party/README.md`.
+This project is licensed **GPL-3.0-or-later**. All bundled upstream components retain their original licenses and copyright notices: see [android/NOTICE.md](android/NOTICE.md) and [dm/third_party/README.md](dm/third_party/README.md).

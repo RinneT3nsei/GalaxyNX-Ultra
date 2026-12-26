@@ -8,6 +8,9 @@
 #include <Python.h>
 #include <stdint.h>
 #include <string.h>
+#if defined(__aarch64__) && defined(__ARM_FEATURE_CRYPTO)
+#include <arm_neon.h>
+#endif
 
 static const uint8_t SBOX[256] = {
     0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
@@ -46,6 +49,47 @@ static void expand(Key *k, const uint8_t *key, int nk) {   // the encryption key
     }
 }
 
+#if defined(__aarch64__) && defined(__ARM_FEATURE_CRYPTO)
+static void decrypt_blocks(const Key *k, const uint8_t *in, uint8_t *out, Py_ssize_t len) {
+    // Equivalent inverse cipher using ARMv8 hardware AES instructions (vaesdq_u8 + vaesimcq_u8) on Snapdragon 8 Gen 3.
+    uint8x16_t rk[15];
+    rk[0] = vld1q_u8(k->rk);
+    for (int r = 1; r < k->nr; r++) rk[r] = vaesimcq_u8(vld1q_u8(k->rk + 16 * r));
+    rk[k->nr] = vld1q_u8(k->rk + 16 * k->nr);
+    Py_ssize_t o = 0;
+    for (; o + 64 <= len; o += 64) {
+        uint8x16_t s0 = vld1q_u8(in + o);
+        uint8x16_t s1 = vld1q_u8(in + o + 16);
+        uint8x16_t s2 = vld1q_u8(in + o + 32);
+        uint8x16_t s3 = vld1q_u8(in + o + 48);
+        s0 = vaesimcq_u8(vaesdq_u8(s0, rk[k->nr]));
+        s1 = vaesimcq_u8(vaesdq_u8(s1, rk[k->nr]));
+        s2 = vaesimcq_u8(vaesdq_u8(s2, rk[k->nr]));
+        s3 = vaesimcq_u8(vaesdq_u8(s3, rk[k->nr]));
+        for (int r = k->nr - 1; r >= 2; r--) {
+            s0 = vaesimcq_u8(vaesdq_u8(s0, rk[r]));
+            s1 = vaesimcq_u8(vaesdq_u8(s1, rk[r]));
+            s2 = vaesimcq_u8(vaesdq_u8(s2, rk[r]));
+            s3 = vaesimcq_u8(vaesdq_u8(s3, rk[r]));
+        }
+        s0 = veorq_u8(vaesdq_u8(s0, rk[1]), rk[0]);
+        s1 = veorq_u8(vaesdq_u8(s1, rk[1]), rk[0]);
+        s2 = veorq_u8(vaesdq_u8(s2, rk[1]), rk[0]);
+        s3 = veorq_u8(vaesdq_u8(s3, rk[1]), rk[0]);
+        vst1q_u8(out + o, s0);
+        vst1q_u8(out + o + 16, s1);
+        vst1q_u8(out + o + 32, s2);
+        vst1q_u8(out + o + 48, s3);
+    }
+    for (; o < len; o += 16) {
+        uint8x16_t s = vld1q_u8(in + o);
+        s = vaesimcq_u8(vaesdq_u8(s, rk[k->nr]));
+        for (int r = k->nr - 1; r >= 2; r--) s = vaesimcq_u8(vaesdq_u8(s, rk[r]));
+        s = veorq_u8(vaesdq_u8(s, rk[1]), rk[0]);
+        vst1q_u8(out + o, s);
+    }
+}
+#else
 static void decrypt_block(const Key *k, const uint8_t *in, uint8_t *out) {   // the inverse cipher, FIPS-197 5.3; state column-major as the bytes come
     uint8_t s[16], t[16];
     for (int i = 0; i < 16; i++) s[i] = (uint8_t)(in[i] ^ k->rk[16 * k->nr + i]);
@@ -63,6 +107,10 @@ static void decrypt_block(const Key *k, const uint8_t *in, uint8_t *out) {   // 
     }
     memcpy(out, s, 16);
 }
+static void decrypt_blocks(const Key *k, const uint8_t *in, uint8_t *out, Py_ssize_t len) {
+    for (Py_ssize_t o = 0; o < len; o += 16) decrypt_block(k, in + o, out + o);
+}
+#endif
 
 static PyObject *ecb_decrypt(PyObject *self, PyObject *args) {
     (void)self;
@@ -75,7 +123,7 @@ static PyObject *ecb_decrypt(PyObject *self, PyObject *args) {
         Key k; expand(&k, key.buf, (int)key.len / 4);
         const uint8_t *in = data.buf; uint8_t *out = (uint8_t *)PyBytes_AS_STRING(res);
         Py_BEGIN_ALLOW_THREADS
-        for (Py_ssize_t o = 0; o < data.len; o += 16) decrypt_block(&k, in + o, out + o);
+        decrypt_blocks(&k, in, out, data.len);
         Py_END_ALLOW_THREADS
     }
     PyBuffer_Release(&key); PyBuffer_Release(&data);

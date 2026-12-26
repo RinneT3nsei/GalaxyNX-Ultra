@@ -23,23 +23,40 @@ void *objmap_get(const void *k) {
 void objmap_put(const void *k, void *v) {
     pthread_mutex_lock(&g_om_lock);
     for (unsigned i = om_h(k);; i = (i + 1) & (OM_SIZE - 1))
-        if (g_om[i].k == k || !g_om[i].k || g_om[i].k == (void *)1) { g_om[i].k = k; g_om[i].v = v; break; }
+        if (g_om[i].k == k || !g_om[i].k) { g_om[i].k = k; g_om[i].v = v; break; }
     pthread_mutex_unlock(&g_om_lock);
 }
 void *objmap_del(const void *k) {
     pthread_mutex_lock(&g_om_lock);
     void *r = NULL;
     for (unsigned i = om_h(k);; i = (i + 1) & (OM_SIZE - 1)) {
-        if (g_om[i].k == k) { r = g_om[i].v; g_om[i].k = (void *)1; g_om[i].v = NULL; break; }
         if (!g_om[i].k) break;
+        if (g_om[i].k == k) {
+            r = g_om[i].v;
+            // Backward-shift deletion (Knuth Algorithm R): eliminates tombstones permanently
+            unsigned hole = i;
+            for (unsigned j = (hole + 1) & (OM_SIZE - 1); g_om[j].k; j = (j + 1) & (OM_SIZE - 1)) {
+                unsigned home = om_h(g_om[j].k);
+                if (((j - home) & (OM_SIZE - 1)) >= ((j - hole) & (OM_SIZE - 1))) {
+                    g_om[hole] = g_om[j];
+                    hole = j;
+                }
+            }
+            g_om[hole].k = NULL; g_om[hole].v = NULL;
+            break;
+        }
     }
     pthread_mutex_unlock(&g_om_lock);
     return r;
 }
 uint64_t now_ns(void) {
+#ifdef __ANDROID__
+    return plat_abs_time();
+#else
     static plat_timebase_t tb;
     if (!tb.denom) plat_timebase(&tb);
     return plat_abs_time() * tb.numer / tb.denom;
+#endif
 }
 // Guest clock: the system counters the guest can read (mrs cntpct gate, svc GetSystemTick) all go through here. Default = now_ns().
 // Freeze (only for the test driver DM_TICK_HOLD): while frozen the guest clock does not advance ⇒ the game's next tick never comes due; after unfreezing the frozen duration is subtracted, the guest clock is continuous with no jump

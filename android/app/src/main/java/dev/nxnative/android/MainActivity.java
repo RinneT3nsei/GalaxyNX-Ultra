@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
 
     private final List<Game> games = new ArrayList<>();
     private FrameLayout rootFrame;
+    private NxMainBridge bridge;
     private dev.galaxynx.ui.NxShell shell;
     private FrameLayout advancedOverlay;
     private boolean resumed, settingsPage;
@@ -68,7 +69,8 @@ public final class MainActivity extends Activity {
 
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(dev.galaxynx.ui.NxTheme.BG_VOID);
-        shell = new dev.galaxynx.ui.NxShell(this, new NxMainBridge(this));
+        bridge = new NxMainBridge(this);
+        shell = new dev.galaxynx.ui.NxShell(this, bridge);
         rootFrame.addView(shell, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         advancedOverlay = new FrameLayout(this);
@@ -279,6 +281,14 @@ public final class MainActivity extends Activity {
         Ondevice.pause(this);
         ExitWatch.pause();
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        dev.peanuts.ui.NxPeanutsLibrary.setChangeListener(null);
+        Ondevice.detach(this);
+        if (bridge != null) bridge.destroy();
+        if (shell != null) shell.onPauseHost();
+        super.onDestroy();
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }

@@ -992,7 +992,10 @@ static int present_one(const pq_item *it) {
     // mod lays its 4:3 picture out in the game's 16:9 frame: shown at 4:3 it fills a 4:3 screen and gets side bars on a 16:9 one). Stretch still fills the screen
     int st_mode = stretch_wanted();
     if (st_mode == 2 || st_mode == 3) vka_fit_crop(ew, eh, st_mode, &cx, &cy, &cw, &ch);
-    int fw = cw; { const char *pa = getenv("DM_VK_PICTURE_ASPECT"); int aw = 0, ah = 0; if (pa && sscanf(pa, "%d:%d", &aw, &ah) == 2 && aw > 0 && ah > 0) fw = (int)((long)ch * aw / ah); }
+    int fw = cw;
+    { static uint32_t pa_gen = ~0u; static int pa_aw, pa_ah; uint32_t g = vka_env_gen();
+      if (__builtin_expect(g != pa_gen, 0)) { pa_gen = g; pa_aw = pa_ah = 0; char pab[32]; if (vka_env_str("DM_VK_PICTURE_ASPECT", pab, sizeof pab) > 0 && sscanf(pab, "%d:%d", &pa_aw, &pa_ah) != 2) pa_aw = pa_ah = 0; }
+      if (pa_aw > 0 && pa_ah > 0) fw = (int)((long)ch * pa_aw / pa_ah); }
     int fr[4]; vka_fit_rect(ew, eh, fw, ch, st_mode != 0, picture_size(), g_place_x, g_place_y, fr);
     int dx = fr[0], dy = fr[1], dw = fr[2], dh = fr[3];
     static VkFormat s_last_fmt; static VkFormatProperties s_last_fp;
@@ -1159,7 +1162,15 @@ static int present_one(const pq_item *it) {
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (rb) vka_rb_submitted(g_fr[k].fence, !r);   // PEANUTS: texture readback: the copies recorded above are done when this fence signals
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");
-    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d", r); return 0; }
+    if (r) {
+        // GalaxyNX S24U: vkResetFences left g_fr[k].fence unsignaled; recreate it signaled so next slot wraparound never deadlocks
+        if (r != VK_ERROR_DEVICE_LOST && g_fr[k].fence) {
+            vk.vkDestroyFence(V.dev, g_fr[k].fence, NULL); g_fr[k].fence = VK_NULL_HANDLE;
+            VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
+            vk.vkCreateFence(V.dev, &fi, NULL, &g_fr[k].fence);
+        }
+        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d", r); return 0;
+    }
     if (pr == VK_ERROR_OUT_OF_DATE_KHR) g_recreate = 1;
     else if (pr == VK_SUBOPTIMAL_KHR) suboptimal();
     else if (pr) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkQueuePresentKHR %d", pr); }

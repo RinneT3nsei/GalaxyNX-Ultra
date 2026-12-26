@@ -1327,6 +1327,19 @@ static uint8_t *gw_content(const uint8_t *mem, uint64_t n, uint64_t *seen) {
     *seen = cap;
     return c;
 }
+// GalaxyNX S24U: allocation-free predicate checking whether any pending non-opaque GPU write overlaps [mem, mem + n). Caller holds g_tmu
+static int gw_overlaps(const uint8_t *mem, uint64_t n) {
+    if (!g_ngw || !n) return 0;
+    uint64_t a = (uint64_t)(uintptr_t)mem, b = a + n, done = vka_done();
+    const uint64_t *cand = gwix_query(GWIX_ALL, 0, a, b);
+    for (int i = vksx_next(cand, g_ngw, 0); i >= 0; i = vksx_next(cand, g_ngw, i + 1)) {
+        const gw_t *w = &g_gw[i];
+        if (w->fence && w->fence <= done) continue;
+        if (w->hi <= a || w->lo >= b) continue;
+        if (w->kind != GW_OPAQUE) return 1;
+    }
+    return 0;
+}
 // PEANUTS begin: apply pending gw_t writes over guest bytes already read into out (or validate readability when out is NULL), with a lock-free fast path when g_ngw == 0 or chunk filter misses.
 // Through the index (gwix), newest first: a byte takes the newest pending write over it, so a write skips the bytes newer ones have covered, a write they cover entirely
 // does not count whatever its kind, and the walk stops once [addr, addr + n) is covered. The range is unknown (0) when an opaque write, or a copy whose source a pending
@@ -5304,12 +5317,25 @@ static uint64_t g_same_skips, g_same_parts, g_same_bytes;
 static int same_ok(vka_img *im) {
     if (!VKA_ENV("DM_VK_REUP_SAME", 1) || im->vpool || im->vbind || im->vtrack || im->is_video || im->gpu_owned || !im->mem || vka_nan_on()) return 0;
     if (dm_guest_unmapped((uintptr_t)im->mem, im->L.size)) return 0;
-    uint64_t seen; uint8_t *gc = gw_content(im->mem, im->L.size, &seen); if (gc) { free(gc); return 0; }
+    if (gw_overlaps(im->mem, im->L.size)) return 0;
     return 1;
 }
 static uint32_t sb_pages(const vka_img *im, uintptr_t *pa0) { uintptr_t a = (uintptr_t)im->mem, e = a + im->L.size; *pa0 = a & ~(uintptr_t)(SB_PG - 1); return (uint32_t)((e - *pa0 + SB_PG - 1) / SB_PG); }
-// FNV-1a in four independent lanes of 8-byte words (a multiply chain each, so the core overlaps them: about four times mem_hash's speed), mixed at the end (murmur3's fmix64)
+// Hardware ARMv8.6 CRC32C in two independent 64-bit lanes (with portable 4-lane FNV-1a fallback) + fmix64 finalizer
 static uint64_t sb_hash(const uint8_t *p, size_t n) {
+#if defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+    uint32_t c0 = 0x811c9dc5u, c1 = 0x9e3779b9u; size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        uint64_t a, b; memcpy(&a, p + i, 8); memcpy(&b, p + i + 8, 8);
+        c0 = __builtin_arm_crc32cd(c0, a);
+        c1 = __builtin_arm_crc32cd(c1, b);
+    }
+    for (; i + 8 <= n; i += 8) { uint64_t a; memcpy(&a, p + i, 8); c0 = __builtin_arm_crc32cd(c0, a); }
+    for (; i < n; i++) c1 = __builtin_arm_crc32cb(c1, p[i]);
+    uint64_t h = ((uint64_t)c0 << 32) | c1 ^ (uint64_t)n;
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33;
+    return h;
+#else
     const uint64_t P = 1099511628211ull; uint64_t h0 = 1469598103934665603ull, h1 = h0 ^ 0x9e3779b97f4a7c15ull, h2 = h0 ^ 0xc2b2ae3d27d4eb4full, h3 = h0 ^ 0x165667b19e3779f9ull, a, b, cc, d; size_t i = 0;
     for (; i + 32 <= n; i += 32) { memcpy(&a, p + i, 8); memcpy(&b, p + i + 8, 8); memcpy(&cc, p + i + 16, 8); memcpy(&d, p + i + 24, 8); h0 = (h0 ^ a) * P; h1 = (h1 ^ b) * P; h2 = (h2 ^ cc) * P; h3 = (h3 ^ d) * P; }
     for (; i + 8 <= n; i += 8) { memcpy(&a, p + i, 8); h0 = (h0 ^ a) * P; }
@@ -5317,6 +5343,7 @@ static uint64_t sb_hash(const uint8_t *p, size_t n) {
     uint64_t h = h0 ^ (h1 << 17 | h1 >> 47) ^ (h2 << 31 | h2 >> 33) ^ (h3 << 47 | h3 >> 17) ^ n;
     h ^= h >> 33; h *= 0xff51afd7ed558ccdull; h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33;
     return h;
+#endif
 }
 static uint64_t sb_hash_page(const vka_img *im, uintptr_t pa0, uint32_t k) {   // the texture's bytes in page k (its first and last pages in part); never 0
     uintptr_t a = (uintptr_t)im->mem, e = a + im->L.size, p = pa0 + (uintptr_t)k * SB_PG, q = p + SB_PG; if (p < a) p = a; if (q > e) q = e;

@@ -298,6 +298,55 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('scanFingerprint(', facade)
         self.assertIn('invalidateScanCache()', facade)
 
+    def test_deep_engine_builder_and_leak_hardening(self):
+        # Phase 1: Native Vulkan, dirty-scan, memory, LSFG, audio & OS optimizations
+        dirty_c = (REPO / 'dm/gfx/nvn/nvn_dirty.c').read_text(encoding='utf-8')
+        self.assertIn('bgen', dirty_c)
+        self.assertIn('g_min_lo', dirty_c)
+        tex_c = (REPO / 'dm/gfx/vk_android/vka_tex.c').read_text(encoding='utf-8')
+        self.assertIn('gw_overlaps(', tex_c)
+        self.assertIn('__builtin_arm_crc32cd', tex_c)
+        mem_c = (REPO / 'dm/gfx/vk_android/vka_mem.c').read_text(encoding='utf-8')
+        self.assertIn('lc_thread_get(', mem_c)
+        self.assertIn('__NR_mremap', mem_c)
+        lsfg_c = (REPO / 'dm/gfx/vk_android/lsfg/lsfg_chain.c').read_text(encoding='utf-8')
+        self.assertIn('lsfg_pc_init(', lsfg_c)
+        self.assertIn('#include <stdio.h>', lsfg_c)
+        os_c = (REPO / 'dm/host/hle_os.c').read_text(encoding='utf-8')
+        self.assertIn('Backward-shift deletion', os_c)
+
+        # Phase 2: On-device builder speedups
+        pw_c = (REPO / 'dm/peanuts/pack_worker/pack_worker.c').read_text(encoding='utf-8')
+        self.assertIn('cpu_set_t set = g ? little : fast;', pw_c)
+        aes_c = (REPO / 'dm/peanuts/pack_worker/nxaes.c').read_text(encoding='utf-8')
+        self.assertIn('vaesdq_u8', aes_c)
+        ps_j = (APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text(encoding='utf-8')
+        self.assertIn('DMSH_VK_BATCH', ps_j)
+        self.assertNotIn('ic_banana_mono', ps_j)
+        pe_j = (APP / 'ondevice/java/dev/nxnative/android/PackEngine.java').read_text(encoding='utf-8')
+        self.assertIn('BufferedInputStream', pe_j)
+        csproj = (REPO / 'dm/gfx/tools/dmsh_xlate_android/dmsh_xlate_android.csproj').read_text(encoding='utf-8')
+        self.assertIn('<OptimizationPreference>Speed</OptimizationPreference>', csproj)
+
+        # Phase 3: Android leak fixes, async builds polling, KB-bounded cover cache, updater & branding
+        main_j = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')
+        self.assertIn('Ondevice.detach(this)', main_j)
+        self.assertIn('bridge.destroy()', main_j)
+        builds_j = (NX_UI / 'NxBuildsScreen.java').read_text(encoding='utf-8')
+        self.assertIn('BG.execute(', builds_j)
+        bridge_j = (LAUNCHER / 'NxMainBridge.java').read_text(encoding='utf-8')
+        self.assertIn('sizeOf(String key, CoverEntry value)', bridge_j)
+        self.assertIn('inSampleSize', bridge_j)
+        updater_j = (LAUNCHER / 'Updater.java').read_text(encoding='utf-8')
+        self.assertIn('RinneT3nsei/GalaxyNX-Ultra', updater_j)
+        self.assertIn('dev.nxnative.android.galaxynx', updater_j)
+
+        # Phase 4: CI hardening
+        wf = (REPO / '.github/workflows/build-s24u-apk.yml').read_text(encoding='utf-8')
+        self.assertIn('NX_DEBUG_KEYSTORE_B64', wf)
+        self.assertIn('dm/gfx/tools/dmsh_xlate/**', wf)
+        self.assertIn('GalaxyNX-Ultra-S24U-', wf)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -5,6 +5,7 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -156,7 +157,7 @@ final class PackNative {
     private static void unzip(String asset, File to) throws IOException {
         String top = to.getCanonicalPath() + File.separator;
         byte[] buf = new byte[1 << 16];
-        try (InputStream in = app.getAssets().open(asset); ZipInputStream z = new ZipInputStream(in)) {
+        try (InputStream in = new BufferedInputStream(app.getAssets().open(asset), 262144); ZipInputStream z = new ZipInputStream(in)) {
             ZipEntry e;
             while ((e = z.getNextEntry()) != null) {
                 File f = new File(to, e.getName());

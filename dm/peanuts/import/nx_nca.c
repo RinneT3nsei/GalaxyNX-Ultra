@@ -252,7 +252,13 @@ fail:
     nx_container_close(c); return -1;
 }
 int nx_container_open(NxContainer *c, const char *path) { return container_open(c, path, -1, 1); }
-int nx_container_open_rt(NxContainer *c, const char *path, int fd) { return container_open(c, path, fd, 0); }
+int nx_container_open_rt(NxContainer *c, const char *path, int fd) {
+#ifdef __ANDROID__
+    return container_open(c, path, fd, 1);   // GalaxyNX S24U: enable POSIX_FADV_SEQUENTIAL for UFS 4.0 loading streams
+#else
+    return container_open(c, path, fd, 0);
+#endif
+}
 
 void nx_container_close(NxContainer *c) { if (c->fd >= 0) close(c->fd); c->fd = -1; free(c->e); c->e = NULL; c->n = 0; free(c->tik); c->tik = NULL; c->ntik = 0; }
 

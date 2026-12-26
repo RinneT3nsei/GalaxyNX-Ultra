@@ -925,7 +925,7 @@ public final class PackService extends Service {
                 if (next != null) {   // the job that started during the check: started again now, while this service is still in the foreground
                     try { startForegroundService(next); } catch (RuntimeException e) { Log.w(TAG, "check: the job that waited could not start: " + e); }
                 } else stopForeground(STOP_FOREGROUND_REMOVE);
-                if (note != null) nm.notify(NOTE + 7, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_banana_mono).setContentTitle(j.name() + ": shaders made again from the start")
+                if (note != null) nm.notify(NOTE + 7, new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_monochrome).setContentTitle(j.name() + ": shaders made again from the start")
                         .setContentText(note).setStyle(new Notification.BigTextStyle().bigText(note)).setAutoCancel(true).build());
                 if (next == null) stopSelf();
             });
@@ -1447,6 +1447,9 @@ public final class PackService extends Service {
         PackEngine.setenv("DMSH_VK_REQUIRE_ALL", j.tryAnyway() ? "0" : "1");
         PackEngine.setenv("DMSH_VK_SKIP_VAL", "1");   // S24U: skip redundant on-device spirv-val CPU pass (2x faster shader stage, identical SPIR-V output)
         PackEngine.setenv("DMSH_VK_ZSTD_LEVEL", "1");   // S24U: fast zstd level 1 (~2-3x faster compression of 3 GB SPIR-V for ~4% larger .lib, identical runtime decompress speed)
+        Profile prof = Profile.of(j.titleId());
+        int vkBatch = prof != null && prof.shaderTotal >= 4000 ? 256 : (prof != null && prof.shaderTotal >= 1000 ? 128 : 64);
+        PackEngine.setenv("DMSH_VK_BATCH", String.valueOf(vkBatch));   // S24U: fewer IPC chunks on huge shader sets (e.g. Hogwarts 65k)
         PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf(Math.min(mem.xlate, 6)));   // S24U: use all 6 fast cores (1x X4 + 5x A720)
         //       // two translator calls at once: more threads of one process add little on the phone (android/ONDEVICE.md, The translator on the phone); the env file below can change it
         // worker interpreters (sub-interpreters of this process, each with its own GIL: the Python half no longer runs on one core), one a big or mid core, at most 4
@@ -1956,7 +1959,7 @@ public final class PackService extends Service {
 
     private Notification note(Job j) {
         Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_banana_mono).setOnlyAlertOnce(true)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_launcher_monochrome).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS).setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         String name = j == null ? "a game" : j.name();

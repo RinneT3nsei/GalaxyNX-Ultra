@@ -44,31 +44,31 @@ static long cpu_max_khz(int c) {
 static void *yield_watch(void *arg) {
     (void)arg;
     int yielded = -1;
-    cpu_set_t little; CPU_ZERO(&little);
+    cpu_set_t little, fast; CPU_ZERO(&little); CPU_ZERO(&fast);
     long ncpu = sysconf(_SC_NPROCESSORS_CONF);
     if (ncpu > CPU_SETSIZE) ncpu = CPU_SETSIZE;
     const char *e = getenv("NXPACK_YIELD_CPUS");
     int lo = 0, hi = -1;
     if (e && sscanf(e, "%d-%d", &lo, &hi) == 2 && lo >= 0 && hi >= lo) {
         for (long c = lo; c <= hi && c < ncpu; c++) CPU_SET(c, &little);
+        for (long c = 0; c < ncpu; c++) if (!CPU_ISSET(c, &little)) CPU_SET(c, &fast);
     } else {
-        // Dynamic little-core detection via cpuinfo_max_freq: on Snapdragon 8 Gen 3 (S24 Ultra) cpu0-1 are Cortex-A520 (<75% of 3.39 GHz X4),
-        // keeping pack workers completely off cpu2-3 (A720 2.96 GHz), cpu4-6 (A720 3.15 GHz), and cpu7 (X4 3.39 GHz).
+        // Dynamic little- vs fast-core detection via cpuinfo_max_freq: on Snapdragon 8 Gen 3 (S24 Ultra) cpu0-1 are Cortex-A520 (<75% of 3.39 GHz X4),
+        // so builds run strictly on cpu2-7 (A720 + X4) when idle and yield cleanly to cpu0-1 at nice 19 while a game is running.
         long top = 0;
         for (long c = 0; c < ncpu; c++) { long k = cpu_max_khz((int)c); if (k > top) top = k; }
-        for (long c = 0; c < ncpu; c++) { long k = cpu_max_khz((int)c); if (top > 0 && k > 0 && k * 4 < top * 3) CPU_SET(c, &little); }
+        for (long c = 0; c < ncpu; c++) {
+            long k = cpu_max_khz((int)c);
+            if (top > 0 && k > 0 && k * 4 < top * 3) CPU_SET(c, &little);
+            else if (top > 0 && k > 0) CPU_SET(c, &fast);
+        }
         if (!CPU_COUNT(&little)) { CPU_SET(0, &little); if (ncpu > 1) CPU_SET(1, &little); }
     }
+    if (!CPU_COUNT(&fast)) { for (long c = 0; c < ncpu; c++) CPU_SET(c, &fast); }
     for (;;) {
         int g = game_running();
         if (g != yielded) {
-            cpu_set_t set;
-            if (g) {
-                set = little;
-            } else {
-                CPU_ZERO(&set);
-                for (long c = 0; c < ncpu; c++) CPU_SET(c, &set);
-            }
+            cpu_set_t set = g ? little : fast;
             sched_setaffinity(0, sizeof set, &set);   // the whole process: every thread (pid 0 = this thread; the others follow below)
             DIR *t = opendir("/proc/self/task");
             if (t) { struct dirent *te; while ((te = readdir(t))) if (te->d_name[0] >= '0' && te->d_name[0] <= '9') { sched_setaffinity(atoi(te->d_name), sizeof set, &set); setpriority(PRIO_PROCESS, atoi(te->d_name), g ? 19 : 0); } closedir(t); }

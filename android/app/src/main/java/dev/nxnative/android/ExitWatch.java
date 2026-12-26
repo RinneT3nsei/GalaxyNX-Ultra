@@ -311,9 +311,11 @@ final class ExitWatch {
                         FixOffer.add(a, mb, fix, rec);
                         if (url != null) mb.setNegativeButton("More details", (d2, w2) -> a.openLink(url));
                         showing = mb.show();
+                        showing.setOnDismissListener(dd -> { if (showing == dd) showing = null; });
                     });
                 }
                 showing = b.show();
+                showing.setOnDismissListener(dd -> { if (showing == dd) showing = null; });
             });
         }, "exit-digest").start();
     }

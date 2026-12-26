@@ -9,9 +9,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 [ $# -gt 0 ] || set -- cc
 SHA=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$HERE/spvn.c")
 case "$*" in
-  *android*) EXTRA="-Wl,-soname,libdmsh_spvn.so -Wl,-z,max-page-size=16384" ;;
-  *) EXTRA="" ;;
+  *android*) EXTRA="-O3 -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -Wl,-soname,libdmsh_spvn.so -Wl,-z,max-page-size=16384" ;;
+  *) EXTRA="-O2" ;;
 esac
 case "$(uname)" in Darwin) case "$*" in *android*) ;; *) EXTRA="$EXTRA -undefined dynamic_lookup" ;; esac ;; esac
-"$@" -shared -fPIC -O2 -std=gnu11 -Wall -Wextra -Werror -fvisibility=hidden -ffile-prefix-map="$HERE"=. -DSPVN_SOURCE="\"$SHA\"" $EXTRA -o "$OUT" "$HERE/spvn.c"
+"$@" -shared -fPIC -std=gnu11 -Wall -Wextra -Werror -fvisibility=hidden -ffile-prefix-map="$HERE"=. -DSPVN_SOURCE="\"$SHA\"" $EXTRA -o "$OUT" "$HERE/spvn.c"
 echo "$OUT: spvn.c $SHA"

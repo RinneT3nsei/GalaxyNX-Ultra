@@ -119,7 +119,11 @@ int nx_sec_prepare(NxNca *n, int sec);
 // is its size: 16 MiB did as well as 64 MiB on a replay of Echoes of Wisdom, and 4 MiB nearly as well.
 // nx_sec_share: prepares the section and, when it is compressed, moves its partial reads to that cache; after it nx_sec_read / nx_sec_read_tc(..., NULL) on the
 // section write nothing of its state and may run on any number of threads at once (a plain section's reads always may).
+#ifdef __ANDROID__
+#define NX_SHCACHE_BYTES (64u << 20)   // GalaxyNX S24U (12 GB RAM): 64 MiB shared decoded LZ4 cache
+#else
 #define NX_SHCACHE_BYTES (16u << 20)
+#endif
 int nx_sec_share(NxNca *n, int sec);
 #ifdef NX_TEST_HOOKS   // the tests only (defined for the test programs in CMakeLists.txt): not in the importer's library nor in the host
 void nx_shcache_budget(size_t bytes);   // another size (entries held beyond it go as their shards are next written)

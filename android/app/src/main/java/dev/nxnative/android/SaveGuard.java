@@ -81,6 +81,8 @@ final class SaveGuard {
         if (act != a) return;
         if (watch != null) { watch.stopWatching(); watch = null; watched = null; }
         UI.removeCallbacks(BACKUP);
+        act = null;
+        changed = null;
     }
 
     /** The game wrote its save: a backup once it has been quiet for QUIET_MS, and not sooner than MIN_GAP_MS after the last one */

@@ -37,7 +37,13 @@ import dev.peanuts.ui.NxPeanutsLibrary;
  */
 final class NxMainBridge implements NxHostActions {
     private static final Handler UI = new Handler(Looper.getMainLooper());
-    private static final android.util.LruCache<String, CoverEntry> COVER_CACHE = new android.util.LruCache<>(64);
+    private static final android.util.LruCache<String, CoverEntry> COVER_CACHE =
+            new android.util.LruCache<String, CoverEntry>(16 * 1024) {
+                @Override protected int sizeOf(String key, CoverEntry value) {
+                    return value != null && value.bitmap != null
+                            ? Math.max(1, value.bitmap.getAllocationByteCount() / 1024) : 1;
+                }
+            };
     private static final Set<String> MAINTAINED_PACKS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private static final class CoverEntry {
@@ -59,6 +65,14 @@ final class NxMainBridge implements NxHostActions {
 
     NxMainBridge(MainActivity activity) {
         this.a = activity;
+    }
+
+    void destroy() {
+        pendingReload = null;
+        if (pendingMetaFlush != null) {
+            UI.removeCallbacks(pendingMetaFlush);
+            pendingMetaFlush = null;
+        }
     }
 
     private Game findGame(NxModels.GameItem item) {
@@ -164,9 +178,11 @@ final class NxMainBridge implements NxHostActions {
             Job activeOndevice = Ondevice.activeJob(a);
 
             Set<String> seenIds = new HashSet<>();
+            java.util.Map<String, Game> gameByKey = new java.util.HashMap<>(raw.size() * 2);
             List<NxModels.GameItem> out = new ArrayList<>(raw.size() + scanned.size());
             for (Game g0 : raw) {
                 Game g = Folders.repack(a, g0);
+                gameByKey.put(g.titleId.toUpperCase(Locale.ROOT) + "|" + g.gameDir, g);
                 seenIds.add(g.titleId.toUpperCase(Locale.ROOT));
                 if (g.packDir != null && MAINTAINED_PACKS.add(g.packDir)) {
                     File pd = new File(g.packDir);
@@ -313,7 +329,9 @@ final class NxMainBridge implements NxHostActions {
                     };
                     for (NxModels.GameItem it : out) {
                         if (it.isScannedOnly || it.gameDir == null || it.gameDir.isEmpty()) continue;
-                        GameMeta.loadControl(new File(it.gameDir), Edition.control(a, findGame(it)), m -> {
+                        Game cachedGame = gameByKey.get(it.titleId.toUpperCase(Locale.ROOT) + "|" + it.gameDir);
+                        if (cachedGame == null) cachedGame = new Game(it.titleId, it.name, it.gameDir, it.packDir, it.lastUsed);
+                        GameMeta.loadControl(new File(it.gameDir), Edition.control(a, cachedGame), m -> {
                             boolean changed = false;
                             if (m.version != null && !m.version.equals(it.version)) { it.version = m.version; changed = true; }
                             if (m.publisher != null && !m.publisher.equals(it.publisher)) { it.publisher = m.publisher; changed = true; }
@@ -354,7 +372,15 @@ final class NxMainBridge implements NxHostActions {
             if (cached != null && cached.mtime == mtime && cached.bitmap != null && !cached.bitmap.isRecycled()) {
                 return cached;
             }
-            Bitmap b = BitmapFactory.decodeFile(icon.getPath());
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(icon.getPath(), opts);
+            int maxDim = Math.max(opts.outWidth, opts.outHeight);
+            int sample = 1;
+            while (maxDim / sample > 512) sample <<= 1;
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            Bitmap b = BitmapFactory.decodeFile(icon.getPath(), opts);
             if (b != null) {
                 CoverEntry e = new CoverEntry(mtime, b, NxTheme.accentFromCover(b));
                 COVER_CACHE.put(key, e);

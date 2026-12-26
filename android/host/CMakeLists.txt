@@ -29,7 +29,7 @@ set(TP ${ROOT}/dm/third_party)
 set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 
 # Galaxy S24 Ultra (Snapdragon 8 Gen 3, Cortex-X4 + Cortex-A720 + Cortex-A520, ARMv9.2-A) target flags for C/C++
-set(S24U_FLAGS -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -mno-outline-atomics)
+set(S24U_FLAGS -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -mno-outline-atomics -ffunction-sections -fdata-sections)
 
 # Native ELF arm64 assembly sources
 set(ASM_OUT ${HOST}/entry.S ${GFX}/nvn/nvn_entry.S ${GFX}/nvn/nvn_thunks.S)
@@ -79,10 +79,12 @@ list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts_local.c)   # PEANUTS: Peanuts Loca
 # PEANUTS begin: the RomFS read straight from the player's dumps (DM_ROMFS=nsp:..., dm/peanuts/peanuts_nsp.h, DM_NSP_DIRECT below): the image over the dumps and
 # the three files of the importer that read them (keys, containers, NCA sections, AES, LZ4; dm/peanuts/import). Their AES and SHA paths for arm64 are picked at
 # run time and carry their own target attributes, so no file needs a flag for them; -O2 as the importer's own build (the cipher and the decoder are the cost of a read)
+set(HOST_CORE_C ${HOST_C})
 set(NSP_C ${ROOT}/dm/peanuts/peanuts_nsp.c ${ROOT}/dm/peanuts/import/nx_nca.c ${ROOT}/dm/peanuts/import/nx_crypto.c ${ROOT}/dm/peanuts/import/nx_lz4.c)
 list(APPEND HOST_C ${NSP_C})
 # PEANUTS end
 file(GLOB PN_NET_C CONFIGURE_DEPENDS ${ROOT}/dm/peanuts/net/*.c)   # PEANUTS: online play on Nextendo Network (PN_ONLINE=1, dm/peanuts/net), with Mbed TLS (dm/peanuts/third_party/mbedtls)
+list(APPEND HOST_CORE_C ${PN_NET_C})
 file(GLOB PN_MBEDTLS_C CONFIGURE_DEPENDS ${ROOT}/dm/peanuts/third_party/mbedtls/library/*.c)   # PEANUTS: see above
 set_source_files_properties(${PN_NET_C} ${PN_MBEDTLS_C} PROPERTIES INCLUDE_DIRECTORIES "${ROOT}/dm/peanuts/third_party/mbedtls/include;${ROOT}/dm/peanuts/net" COMPILE_DEFINITIONS "MBEDTLS_USER_CONFIG_FILE=\"pn_mbedtls_config.h\"")   # PEANUTS: one configuration for the library and its users
 list(APPEND HOST_C ${PN_NET_C} ${PN_MBEDTLS_C})   # PEANUTS: see above
@@ -159,10 +161,10 @@ function(nxhost_add tgt game)
   target_compile_options(${tgt} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-strict-aliasing -fno-omit-frame-pointer ${S24U_FLAGS} -flto=thin> -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
   file(GLOB VKA_C ${GFX}/vk_android/*.c ${GFX}/vk_android/lsfg/*.c ${GFX}/tex/*.c)
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
-  set_source_files_properties(${HOST_C} ${GFX}/nvn/hle_nvn.c PROPERTIES COMPILE_OPTIONS "-fno-optimize-sibling-calls")
+  set_source_files_properties(${HOST_CORE_C} ${GFX}/nvn/hle_nvn.c PROPERTIES COMPILE_OPTIONS "-fno-optimize-sibling-calls")
   set_property(SOURCE ${NSP_C} APPEND PROPERTY COMPILE_OPTIONS "-O3")
   set_property(SOURCE ${PN_MBEDTLS_C} APPEND PROPERTY COMPILE_OPTIONS "-w")
-  target_link_options(${tgt} PRIVATE -flto=thin -Wl,--lto-O3 -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
+  target_link_options(${tgt} PRIVATE -flto=thin -Wl,--lto-O3 -Wl,--gc-sections -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
 endfunction()
@@ -189,10 +191,10 @@ function(nxhost_add_generic tgt)
   target_compile_options(${tgt} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-strict-aliasing -fno-omit-frame-pointer ${S24U_FLAGS} -flto=thin> -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
   file(GLOB VKA_C ${GFX}/vk_android/*.c ${GFX}/vk_android/lsfg/*.c ${GFX}/tex/*.c)
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
-  set_source_files_properties(${HOST_C} ${GFX}/nvn/hle_nvn.c PROPERTIES COMPILE_OPTIONS "-fno-optimize-sibling-calls")
+  set_source_files_properties(${HOST_CORE_C} ${GFX}/nvn/hle_nvn.c PROPERTIES COMPILE_OPTIONS "-fno-optimize-sibling-calls")
   set_property(SOURCE ${NSP_C} APPEND PROPERTY COMPILE_OPTIONS "-O3")
   set_property(SOURCE ${PN_MBEDTLS_C} APPEND PROPERTY COMPILE_OPTIONS "-w")
-  target_link_options(${tgt} PRIVATE -flto=thin -Wl,--lto-O3 -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
+  target_link_options(${tgt} PRIVATE -flto=thin -Wl,--lto-O3 -Wl,--gc-sections -Wl,-Bsymbolic -Wl,--no-undefined -Wl,--error-limit=0 -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   set_target_properties(${tgt} PROPERTIES LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/libnxhost.map)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec aaudio mediandk android log m dl z)
 endfunction()
