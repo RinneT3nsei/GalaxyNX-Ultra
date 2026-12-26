@@ -110,25 +110,33 @@ jobs:
           fi
           keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -E "Alias|SHA-256" || true
 
-      - name: Build GalaxyNX Ultra S24 Ultra APK (arm64-v8a, minSdk 34, Release CMake, debug-signed)
+      - name: Build GalaxyNX Ultra S24 Ultra APK (arm64-v8a, minSdk 34, Release CMake, persistent debug key)
         run: |
+          export NX_DEBUG_STORE="$HOME/.android/debug.keystore"
           cd android/app
           chmod +x gradlew
           ./gradlew assembleRelease \
             -PnxApp=peanuts \
             -PnxAppId=galaxynx \
             -PnxLabel="GalaxyNX Ultra" \
+            -PnxVersionCode="${{ github.run_number }}" \
             -PnxGenericHost=true \
             -PnxMinSdk=34 \
             -PnxPackEngine=native \
             -PnxPackStage="$STAGE_WORK/stage" \
             --no-daemon
 
-      - name: Verify APK native libraries (arm64-v8a, no libc++_shared in libnxhost.so)
+      - name: Verify APK native libraries and persistent signing certificate
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
           echo "Built APK: $APK"
           ls -lh "$APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apksig.txt
+          if ! grep -q "CN=GalaxyNX Ultra S24U" /tmp/apksig.txt; then
+            echo "ERROR: APK was NOT signed with the persistent GalaxyNX Ultra S24U keystore!"
+            exit 1
+          fi
           TMPDIR=$(mktemp -d)
           unzip -q "$APK" "lib/arm64-v8a/*" -d "$TMPDIR"
           ls -lh "$TMPDIR/lib/arm64-v8a/"

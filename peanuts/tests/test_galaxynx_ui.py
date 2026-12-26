@@ -205,6 +205,11 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('~/.android/debug.keystore', wf)
         self.assertIn('galaxynx-s24u-debug-keystore-v1', wf)
         self.assertIn('keytool -genkeypair', wf)
+        self.assertIn('NX_DEBUG_STORE', wf)
+        self.assertIn('apksigner', wf)
+        self.assertIn('CN=GalaxyNX Ultra S24U', wf)
+        gradle = (REPO / 'android/app/build.gradle').read_text(encoding='utf-8')
+        self.assertIn("System.getenv('NX_DEBUG_STORE')", gradle)
 
 
 if __name__ == '__main__':
