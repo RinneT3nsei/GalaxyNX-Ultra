@@ -39,7 +39,7 @@ public final class NxSystemScreen extends FrameLayout {
         NxModels.SystemSnapshot s = host.loadSystem();
         body.removeAllViews();
 
-        body.addView(NxTheme.label(c, "Система", 22f, NxTheme.TEXT_PRIMARY, 800));
+        body.addView(NxTheme.label(c, "Система", 24f, NxTheme.TEXT_PRIMARY, 800));
         TextView sub = NxTheme.mono(c, "GalaxyNX Ultra · " + s.buildId + " · S24 Ultra", 11.5f, NxTheme.TEXT_MUTED, 600);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = NxTheme.dp(c, 3);

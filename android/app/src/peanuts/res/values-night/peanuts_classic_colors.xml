@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Classic: copies of upstream's bn_* night set (main/res/values-night/colors.xml), which the theme colour lists replace. peanuts/tests/test_themes.py checks that they stay equal -->
-    <color name="pn_classic_bg">#FF17120C</color>
-    <color name="pn_classic_card">#FF241C14</color>
-    <color name="pn_classic_card_stroke">#FF3A2E20</color>
-    <color name="pn_classic_tint">#FF3A2D17</color>
-    <color name="pn_classic_banana">#FFFFD43B</color>
-    <color name="pn_classic_banana_deep">#FFF2B705</color>
-    <color name="pn_classic_on_banana">#FF3B2611</color>
-    <color name="pn_classic_text">#FFFFF1D2</color>
-    <color name="pn_classic_text_2">#FFCDB48C</color>
-    <color name="pn_classic_accent">#FFFFD43B</color>
-    <color name="pn_classic_leaf">#FF7FC79A</color>
-    <color name="pn_classic_on_leaf">#FF10241A</color>
-    <color name="pn_classic_danger">#FFFF9670</color>
-    <color name="pn_classic_danger_tint">#FF3D2016</color>
-    <color name="pn_classic_warn_tint">#FF3F3014</color>
+    <!-- Samsung One UI 7 Dark × Material Design 3 fallback palette -->
+    <color name="pn_classic_bg">#FF000000</color>
+    <color name="pn_classic_card">#FF17191F</color>
+    <color name="pn_classic_card_stroke">#FF242832</color>
+    <color name="pn_classic_tint">#FF222630</color>
+    <color name="pn_classic_banana">#FF54A8FF</color>
+    <color name="pn_classic_banana_deep">#FF3B8CE6</color>
+    <color name="pn_classic_on_banana">#FF05080F</color>
+    <color name="pn_classic_text">#FFF5F7FA</color>
+    <color name="pn_classic_text_2">#FF9EA7B8</color>
+    <color name="pn_classic_accent">#FF54A8FF</color>
+    <color name="pn_classic_leaf">#FF34D399</color>
+    <color name="pn_classic_on_leaf">#FF052418</color>
+    <color name="pn_classic_danger">#FFF87171</color>
+    <color name="pn_classic_danger_tint">#FF2A1419</color>
+    <color name="pn_classic_warn_tint">#FF2A2112</color>
 </resources>

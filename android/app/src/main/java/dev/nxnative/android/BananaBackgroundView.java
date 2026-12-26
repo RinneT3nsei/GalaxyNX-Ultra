@@ -37,8 +37,8 @@ public final class BananaBackgroundView extends View implements dev.peanuts.ui.A
             lastW = w;
             lastH = h;
             glow.setShader(new RadialGradient(
-                    w * 0.25f, h * 0.18f, Math.max(w, h) * 0.85f,
-                    new int[] {0x2E38BDF8, 0x14818CF8, 0x0005060A},
+                    w * 0.25f, h * 0.16f, Math.max(w, h) * 0.75f,
+                    new int[] {0x1454A8FF, 0x0854A8FF, 0x00000000},
                     new float[] {0f, 0.45f, 1f},
                     Shader.TileMode.CLAMP));
         }

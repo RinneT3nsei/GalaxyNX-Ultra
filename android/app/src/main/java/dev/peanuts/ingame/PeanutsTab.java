@@ -48,7 +48,7 @@ public final class PeanutsTab extends LinearLayout {
     }
 
     static final long REFRESH_MS = 1000;
-    private static final int PEANUT_BG = 0xFF3A2D17, CREAM = 0xFFFFF1D2, LABEL = 0xFF9AA0A6;
+    private static final int PEANUT_BG = 0xFF222630, CREAM = 0xFFF5F7FA, LABEL = 0xFF9EA7B8;
     private static final String NONE = "-";
 
     private final List<Runnable> live = new ArrayList<>();

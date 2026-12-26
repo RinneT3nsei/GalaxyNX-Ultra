@@ -67,7 +67,9 @@ public final class Rail {
         };
         box.setBackgroundColor(Look.RAIL);
         block = new View(c);
-        block.setBackgroundColor(Look.PEANUT);
+        block.setBackground(new android.graphics.drawable.InsetDrawable(
+                Look.round(Look.PEANUT, Look.dp(c, 12)),
+                Look.dp(c, 6), Look.dp(c, 4), Look.dp(c, 6), Look.dp(c, 4)));
         block.setVisibility(View.INVISIBLE);
         box.addView(block, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemHeight()));
         LinearLayout column = new LinearLayout(c);
@@ -415,7 +417,7 @@ public final class Rail {
         if (ring == null) {
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
             g.setStroke(Look.dp(c, 2), Look.YELLOW);
-            g.setColor(0x14FFD54F);
+            g.setColor(0x1C54A8FF);
             g.setCornerRadius(Look.dp(c, 12));
             ring = new android.graphics.drawable.InsetDrawable(g, Look.dp(c, 9), Look.dp(c, 5), Look.dp(c, 9), Look.dp(c, 5));
         }

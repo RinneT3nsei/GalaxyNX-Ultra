@@ -158,11 +158,10 @@ public final class NxSetupOverlay extends FrameLayout {
 
             int bg = active ? NxTheme.ACCENT : ok ? NxTheme.STATUS_OK : NxTheme.BG_SURFACE;
             int fg = (active || ok) ? NxTheme.TEXT_ON_ACCENT : NxTheme.TEXT_MUTED;
-            int stroke = (active || ok) ? 0 : NxTheme.GLASS_STROKE;
 
             TextView dot = NxTheme.mono(c, ok && !active ? "✓" : String.valueOf(i + 1), 13f, fg, 800);
             dot.setGravity(Gravity.CENTER);
-            dot.setBackground(NxGlass.round(c, bg, stroke, 999));
+            dot.setBackground(NxGlass.round(c, bg, 0, 999));
             NxGlass.interactive(dot, NxTheme.ACCENT);
             dot.setOnClickListener(v -> {
                 step = idx;
@@ -331,8 +330,8 @@ public final class NxSetupOverlay extends FrameLayout {
 
     private void addStatusBox(Context c, LinearLayout card, String text, int color) {
         TextView tv = NxTheme.label(c, text, 13f, color, 700);
-        tv.setBackground(NxGlass.round(c, NxTheme.withAlpha(color, 26), NxTheme.withAlpha(color, 110), 14));
-        tv.setPadding(NxTheme.dp(c, 13), NxTheme.dp(c, 10), NxTheme.dp(c, 13), NxTheme.dp(c, 10));
+        tv.setBackground(NxGlass.round(c, NxTheme.withAlpha(color, 28), 0, 16));
+        tv.setPadding(NxTheme.dp(c, 14), NxTheme.dp(c, 11), NxTheme.dp(c, 14), NxTheme.dp(c, 11));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = NxTheme.dp(c, 14);
         card.addView(tv, lp);
@@ -348,8 +347,8 @@ public final class NxSetupOverlay extends FrameLayout {
             TextView chip = NxTheme.mono(c, "✓ " + p, 12f, color, 700);
             chip.setSingleLine(true);
             chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            chip.setBackground(NxGlass.round(c, NxTheme.withAlpha(color, 22), NxTheme.withAlpha(color, 90), 12));
-            chip.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 9), NxTheme.dp(c, 12), NxTheme.dp(c, 9));
+            chip.setBackground(NxGlass.round(c, NxTheme.withAlpha(color, 24), 0, 14));
+            chip.setPadding(NxTheme.dp(c, 13), NxTheme.dp(c, 10), NxTheme.dp(c, 13), NxTheme.dp(c, 10));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             clp.topMargin = NxTheme.dp(c, 6);
             card.addView(chip, clp);

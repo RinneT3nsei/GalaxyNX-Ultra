@@ -189,8 +189,8 @@ public final class StartCover extends FrameLayout implements Choreographer.Frame
             art.addView(img, ip);
         } else img = null;
         peanut = new Shell(act);
-        peanut.setBackground(PUi.round(PUi.col(act, R.color.bn_card), nut / 2f, PUi.col(act, R.color.bn_banana_deep), PUi.dp(act, 3)));
-        peanut.setElevation(PUi.dp(act, 10));
+        peanut.setBackground(PUi.round(dev.galaxynx.ui.NxTheme.BG_ELEVATED, nut / 2f, dev.galaxynx.ui.NxTheme.DIVIDER, PUi.dp(act, 1)));
+        peanut.setElevation(PUi.dp(act, 8));
         peanut.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         art.addView(peanut, new LayoutParams(nut, nut, icon != null ? Gravity.BOTTOM | Gravity.END : Gravity.CENTER));
         if (icon == null && lift != null) {   // Home's letter tile comes out and turns into the peanut

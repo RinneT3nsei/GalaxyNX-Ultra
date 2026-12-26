@@ -42,6 +42,14 @@ public final class NxDriversScreen extends FrameLayout {
         List<NxModels.DriverItem> drivers = host.loadDrivers();
         body.removeAllViews();
 
+        // Consistent One UI 7 Page Heading
+        body.addView(NxTheme.label(c, "Драйверы", 24f, NxTheme.TEXT_PRIMARY, 800));
+        TextView pageSub = NxTheme.mono(c, "Adreno 750 · Snapdragon 8 Gen 3 · Vulkan 1.3", 11.5f, NxTheme.TEXT_MUTED, 600);
+        LinearLayout.LayoutParams pslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pslp.topMargin = NxTheme.dp(c, 3);
+        pslp.bottomMargin = NxTheme.dp(c, 14);
+        body.addView(pageSub, pslp);
+
         // Hardware Banner Card
         LinearLayout banner = new LinearLayout(c);
         banner.setOrientation(LinearLayout.VERTICAL);
@@ -61,10 +69,10 @@ public final class NxDriversScreen extends FrameLayout {
 
         LinearLayout hCol = new LinearLayout(c);
         hCol.setOrientation(LinearLayout.VERTICAL);
-        TextView hTitle = NxTheme.label(c, "Adreno 750 · Драйверы", 18.5f, NxTheme.TEXT_PRIMARY, 800);
+        TextView hTitle = NxTheme.label(c, "GPU Драйверы Adreno 750", 17f, NxTheme.TEXT_PRIMARY, 800);
         hTitle.setSingleLine(true);
         hTitle.setEllipsize(TextUtils.TruncateAt.END);
-        TextView hSub = NxTheme.mono(c, "Snapdragon 8 Gen 3 · Vulkan 1.3", 11.5f, NxTheme.ACCENT, 700);
+        TextView hSub = NxTheme.label(c, "Mesa Turnip или Qualcomm Adreno (.zip)", 12.5f, NxTheme.TEXT_SECONDARY, 500);
         hSub.setSingleLine(true);
         hSub.setEllipsize(TextUtils.TruncateAt.END);
         hCol.addView(hTitle);
@@ -109,16 +117,16 @@ public final class NxDriversScreen extends FrameLayout {
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackground(NxGlass.card(c,
-                d.selected ? 0xFF1A2438 : NxTheme.BG_ELEVATED,
-                d.selected ? NxTheme.withAlpha(NxTheme.ACCENT, 130) : 0,
-                20));
-        card.setPadding(NxTheme.dp(c, 14), NxTheme.dp(c, 13), NxTheme.dp(c, 12), NxTheme.dp(c, 13));
+                d.selected ? 0xFF1B2332 : NxTheme.BG_ELEVATED,
+                d.selected ? NxTheme.withAlpha(NxTheme.ACCENT, 95) : 0,
+                22));
+        card.setPadding(NxTheme.dp(c, 14), NxTheme.dp(c, 14), NxTheme.dp(c, 12), NxTheme.dp(c, 14));
 
-        // Active radio check
+        // Active radio check (clean flat M3 circle, zero stroke clutter)
         FrameLayout badge = new FrameLayout(c);
         badge.setBackground(NxGlass.round(c,
-                d.selected ? NxTheme.ACCENT : 0x18FFFFFF,
-                d.selected ? 0 : NxTheme.GLASS_STROKE, 999));
+                d.selected ? NxTheme.ACCENT : NxTheme.BG_SURFACE,
+                0, 999));
         if (d.selected) {
             badge.addView(NxIcons.view(c, NxIcons.Glyph.CHECK, NxTheme.TEXT_ON_ACCENT, 15),
                     new LayoutParams(NxTheme.dp(c, 15), NxTheme.dp(c, 15), Gravity.CENTER));

@@ -81,10 +81,10 @@ public final class NxLibraryScreen extends FrameLayout {
 
         LinearLayout brandCol = new LinearLayout(c);
         brandCol.setOrientation(LinearLayout.VERTICAL);
-        TextView brand = NxTheme.label(c, "GalaxyNX Ultra", 20f, NxTheme.TEXT_PRIMARY, 800);
+        TextView brand = NxTheme.label(c, "GalaxyNX Ultra", 24f, NxTheme.TEXT_PRIMARY, 800);
         brand.setSingleLine(true);
         brand.setEllipsize(TextUtils.TruncateAt.END);
-        TextView sub = NxTheme.mono(c, "S24 ULTRA · ADRENO 750", 10f, NxTheme.TEXT_MUTED, 700);
+        TextView sub = NxTheme.mono(c, "S24 ULTRA · ADRENO 750", 10.5f, NxTheme.TEXT_MUTED, 700);
         sub.setSingleLine(true);
         sub.setLetterSpacing(0.06f);
         brandCol.addView(brand);
@@ -160,12 +160,12 @@ public final class NxLibraryScreen extends FrameLayout {
         fslp.bottomMargin = NxTheme.dp(c, 6);
         mainColumn.addView(filterScroll, fslp);
 
-        // 4. Optional All-Files-Access Warning Banner
+        // 4. Optional All-Files-Access Warning Banner (clean matte One UI 7 tonal alert, zero harsh stroke)
         accessBanner = new LinearLayout(c);
         accessBanner.setOrientation(LinearLayout.HORIZONTAL);
         accessBanner.setGravity(Gravity.CENTER_VERTICAL);
-        accessBanner.setBackground(NxGlass.card(c, 0xCC2A1F0D, 0x66FBBF24, 14));
-        accessBanner.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 10), NxTheme.dp(c, 12), NxTheme.dp(c, 10));
+        accessBanner.setBackground(NxGlass.card(c, 0xFF282012, 0, 18));
+        accessBanner.setPadding(NxTheme.dp(c, 14), NxTheme.dp(c, 12), NxTheme.dp(c, 14), NxTheme.dp(c, 12));
         accessBanner.setVisibility(GONE);
         TextView accTxt = NxTheme.label(c, "Нужен доступ ко всем файлам для чтения игр", 12.5f, NxTheme.STATUS_WARN, 600);
         accTxt.setMaxLines(2);
@@ -343,18 +343,18 @@ public final class NxLibraryScreen extends FrameLayout {
             View card = buildGameCard(c, g);
             if (cols == 1) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) lp.topMargin = NxTheme.dp(c, 10);
+                if (i > 0) lp.topMargin = NxTheme.dp(c, 12);
                 col.addView(card, lp);
             } else {
                 if (i % cols == 0) {
                     row = new LinearLayout(c);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (i > 0) rlp.topMargin = NxTheme.dp(c, 10);
+                    if (i > 0) rlp.topMargin = NxTheme.dp(c, 12);
                     col.addView(row, rlp);
                 }
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i % cols > 0) clp.leftMargin = NxTheme.dp(c, 10);
+                if (i % cols > 0) clp.leftMargin = NxTheme.dp(c, 12);
                 row.addView(card, clp);
             }
         }

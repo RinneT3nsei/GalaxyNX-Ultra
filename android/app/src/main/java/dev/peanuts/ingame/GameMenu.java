@@ -113,10 +113,10 @@ public final class GameMenu extends FrameLayout {
             }
         };
         deck.setOrientation(LinearLayout.VERTICAL);
-        deck.setBackground(NxGlass.card(c, 0xF514171F, 0x16FFFFFF, 24));
-        deck.setElevation(NxTheme.dpf(c, 20));
-        int p = NxTheme.dp(c, 16);
-        deck.setPadding(p, NxTheme.dp(c, 14), p, NxTheme.dp(c, 14));
+        deck.setBackground(NxGlass.card(c, 0xF514171F, 0, 26));
+        deck.setElevation(NxTheme.dpf(c, 18));
+        int p = NxTheme.dp(c, 18);
+        deck.setPadding(p, NxTheme.dp(c, 16), p, NxTheme.dp(c, 16));
         deck.setClickable(true);
 
         int maxW = Math.min(NxTheme.dp(c, 500), Math.round(c.getResources().getDisplayMetrics().widthPixels * 0.90f));
@@ -131,7 +131,7 @@ public final class GameMenu extends FrameLayout {
         head.setGravity(Gravity.CENTER_VERTICAL);
         cover = new ImageView(c);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cover.setBackground(NxGlass.round(c, NxTheme.BG_SURFACE, NxTheme.GLASS_STROKE, 14));
+        cover.setBackground(NxGlass.round(c, NxTheme.BG_SURFACE, 0, 14));
         cover.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), NxTheme.dpf(c, 14));
@@ -154,7 +154,7 @@ public final class GameMenu extends FrameLayout {
         subLine.setGravity(Gravity.CENTER_VERTICAL);
         subLine.setPadding(0, NxTheme.dp(c, 4), 0, 0);
         version = label(c, 11, NxTheme.ACCENT, Typeface.BOLD);
-        version.setBackground(NxGlass.round(c, 0x2238BDF8, 0x4438BDF8, 999));
+        version.setBackground(NxGlass.round(c, NxTheme.withAlpha(NxTheme.ACCENT, 26), 0, 999));
         version.setPadding(NxTheme.dp(c, 8), NxTheme.dp(c, 2), NxTheme.dp(c, 8), NxTheme.dp(c, 2));
         version.setVisibility(GONE);
         subLine.addView(version);
@@ -194,7 +194,7 @@ public final class GameMenu extends FrameLayout {
         deck.addView(note);
 
         View hair = new View(c);
-        hair.setBackgroundColor(0x22FFFFFF);
+        hair.setBackgroundColor(NxTheme.DIVIDER);
         LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, NxTheme.dp(c, 1)));
         hl.topMargin = NxTheme.dp(c, 10);
         hl.bottomMargin = NxTheme.dp(c, 10);
@@ -401,7 +401,7 @@ public final class GameMenu extends FrameLayout {
         TextView t = label(c, 14, NxTheme.TEXT_PRIMARY, Typeface.BOLD);
         t.setText(s);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(NxGlass.round(c, NxTheme.BG_SURFACE, NxTheme.GLASS_STROKE, 14));
+        t.setBackground(NxGlass.pillButton(c, NxTheme.BG_SURFACE, 0, 14));
         t.setClickable(true);
         t.setOnClickListener(l);
         return t;
@@ -422,21 +422,21 @@ public final class GameMenu extends FrameLayout {
             boolean focused = pad && !asking && i == sel;
             if (i == 0 && !items.isEmpty()) {
                 r.setBackground(NxGlass.heroButton(c, accent, 16));
-                r.setScaleX(focused ? 1.025f : 1f);
-                r.setScaleY(focused ? 1.025f : 1f);
+                r.setScaleX(focused ? 1.02f : 1f);
+                r.setScaleY(focused ? 1.02f : 1f);
             } else if (i == items.size()) {
                 r.setBackground(focused
-                        ? NxGlass.round(c, 0x44F87171, NxTheme.STATUS_DANGER, 14)
-                        : NxGlass.round(c, 0x24F87171, 0x55F87171, 14));
+                        ? NxGlass.round(c, 0x3DF87171, NxTheme.STATUS_DANGER, 16)
+                        : NxGlass.pillButton(c, 0x24F87171, 0, 16));
             } else {
                 r.setBackground(focused
-                        ? Look.focus(c, 14)
-                        : NxGlass.pillButton(c, 0x22FFFFFF, NxTheme.GLASS_STROKE, 14));
+                        ? Look.focus(c, 16)
+                        : NxGlass.pillButton(c, NxTheme.BG_SURFACE, 0, 16));
             }
         }
         if (asking && keep != null) {
-            keep.setBackground(pad && askSel == 0 ? Look.focus(c, 12) : NxGlass.round(c, NxTheme.BG_SURFACE, NxTheme.GLASS_STROKE, 12));
-            stopNow.setBackground(pad && askSel == 1 ? Look.focus(c, 12) : NxGlass.round(c, 0x24F87171, 0x55F87171, 12));
+            keep.setBackground(pad && askSel == 0 ? Look.focus(c, 14) : NxGlass.pillButton(c, NxTheme.BG_SURFACE, 0, 14));
+            stopNow.setBackground(pad && askSel == 1 ? Look.focus(c, 14) : NxGlass.pillButton(c, 0x24F87171, 0, 14));
         }
     }
 

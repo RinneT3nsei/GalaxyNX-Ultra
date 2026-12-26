@@ -115,8 +115,8 @@ public final class ThemeParts {
         /** A part's corner radius in this look: the built one scaled, or a capsule's (half the height, which the drawables clamp to) */
         float radius(Part p, float builtPx) { return capsule(p) ? 9999f : builtPx * corners; }
 
-        /** The press ripple the builders used before parts (peel brown) */
-        static final int BUILT_PRESS = 0x336B4423;
+        /** Clean neutral Material 3 / One UI 7 touch ripple */
+        static final int BUILT_PRESS = 0x22FFFFFF;
 
         static final Look BUILT = new Look(new EnumMap<>(Part.class), new EnumMap<>(Part.class), 1f, Focus.FRAME, Feel.EASED, BUILT_PRESS, true);
 

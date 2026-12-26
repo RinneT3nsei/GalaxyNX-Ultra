@@ -68,9 +68,9 @@ public final class PrepareCover extends FrameLayout {
             art.addView(img, ip);
         }
         peanut = new Peanut(a);
-        // on a round card of its own, so it reads on any cover
-        peanut.setBackground(PUi.round(PUi.col(a, R.color.bn_card), nut / 2f, PUi.col(a, R.color.bn_banana_deep), PUi.dp(a, 3)));
-        peanut.setElevation(PUi.dp(a, 10));
+        // Clean One UI 7 matte circular badge (no harsh yellow border)
+        peanut.setBackground(PUi.round(dev.galaxynx.ui.NxTheme.BG_ELEVATED, nut / 2f, dev.galaxynx.ui.NxTheme.DIVIDER, PUi.dp(a, 1)));
+        peanut.setElevation(PUi.dp(a, 8));
         art.addView(peanut, new LayoutParams(nut, nut, icon != null ? Gravity.BOTTOM | Gravity.END : Gravity.CENTER));
         col.addView(art, new LinearLayout.LayoutParams(-2, -2));
 

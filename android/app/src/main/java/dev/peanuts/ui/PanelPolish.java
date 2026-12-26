@@ -29,9 +29,9 @@ public final class PanelPolish {
     private static final String DONE = "pn_polish";
     // The rows already moved clear of the focus frame: a weak set, not a keyed tag, so this class needs no R (dm/tools/tests/test_android_hud compiles it alone)
     private static final java.util.Set<View> INSET = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
-    private static final int ACCENT = 0xFFFFD54F;   // SidePanel.FOCUS, the selected tab's colour
-    private static final int HEAD = 0xFFCDB48C;   // peanut tan: the section heads (dev.peanuts.ingame.Look.TAN)
-    private static final int TRACK = 0xFF2D2E31, PEANUT = 0xFF4A3920, CREAM = 0xFFFFF1D2, QUIET = 0xFFB0B3B8;   // a choice's track, its chosen part (the rail's block)
+    private static final int ACCENT = 0xFF54A8FF;   // Samsung One UI 7 Dark Blue
+    private static final int HEAD = 0xFF8E97A8;     // Calm One UI 7 section header
+    private static final int TRACK = 0xFF1C2029, PEANUT = 0xFF24344D, CREAM = 0xFFF5F7FA, QUIET = 0xFF9EA7B8;   // Matte M3 segmented track & selected tonal pill
     private static final java.util.regex.Pattern VALUED = java.util.regex.Pattern.compile("^(\\D+?)\\s+(\\d.*)$");
 
     public static void apply(View root) {
@@ -89,7 +89,7 @@ public final class PanelPolish {
             b.setMinHeight(Math.round(38 * dp));
             b.setPadding(Math.round(8 * dp), 0, Math.round(8 * dp), 0);
             b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            b.setTextColor(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {-android.R.attr.state_enabled}, {}}, new int[] {CREAM, 0x66B0B3B8, QUIET}));
+            b.setTextColor(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {-android.R.attr.state_enabled}, {}}, new int[] {CREAM, 0x669EA7B8, QUIET}));
             StateListDrawable bg = new StateListDrawable();
             bg.addState(new int[] {android.R.attr.state_checked}, pill(PEANUT, 0, dp, 9));
             bg.addState(new int[] {}, pill(Color.TRANSPARENT, 0, dp, 9));
@@ -220,26 +220,27 @@ public final class PanelPolish {
     }
 
     private static android.graphics.drawable.Drawable toggle(float dp, boolean on) {
-        GradientDrawable track = pill(on ? 0xAAFFD54F : 0xFF5F6368, 0, dp, 7);
+        GradientDrawable track = pill(on ? ACCENT : 0xFF343946, 0, dp, 12);
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(on ? ACCENT : 0xFFBDC1C6);
+        thumb.setColor(on ? 0xFFFFFFFF : 0xFFCBD5E1);
         android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] {track, thumb});
-        int w = Math.round(38 * dp), h = Math.round(22 * dp);
-        l.setLayerSize(0, Math.round(34 * dp), Math.round(14 * dp));
+        int w = Math.round(44 * dp), h = Math.round(24 * dp);
+        l.setLayerSize(0, w, h);
         l.setLayerGravity(0, Gravity.CENTER);
-        l.setLayerSize(1, Math.round(20 * dp), Math.round(20 * dp));
+        l.setLayerSize(1, Math.round(18 * dp), Math.round(18 * dp));
         l.setLayerGravity(1, Gravity.CENTER_VERTICAL | (on ? Gravity.END : Gravity.START));
+        l.setLayerInset(1, Math.round(3 * dp), 0, Math.round(3 * dp), 0);
         l.setBounds(0, 0, w, h);
         return new android.graphics.drawable.InsetDrawable(l, 0) { @Override public int getIntrinsicWidth() { return w; } @Override public int getIntrinsicHeight() { return h; } };
     }
 
-    /** A slider: its played part and thumb in the panel's yellow over a grey track */
+    /** A slider: its played part and thumb in One UI 7 Dark Blue over a matte surface track */
     private static void slider(android.widget.SeekBar s) {
         if (DONE.equals(s.getTag())) return;
         s.setTag(DONE);
         s.setProgressTintList(ColorStateList.valueOf(ACCENT));
-        s.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF5F6368));
+        s.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF343946));
         s.setThumbTintList(ColorStateList.valueOf(ACCENT));
     }
 
@@ -273,7 +274,7 @@ public final class PanelPolish {
             float scale = size / (12 * sp);
             t.setTag(DONE);
             t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12 * sp * scale);
-            t.setTextColor(0xFF8A8A8A);
+            t.setTextColor(0xFF8E97A8);
             t.setLineSpacing(0, 1.15f);
         }
     }
@@ -292,7 +293,7 @@ public final class PanelPolish {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, Math.round(6 * dp), 0, 0);
         TextView name = new TextView(g.getContext()), value = new TextView(g.getContext());
-        for (TextView t : new TextView[] {name, value}) { t.setTextSize(TypedValue.COMPLEX_UNIT_PX, label.getTextSize()); t.setTextColor(0xFFE8EAED); t.setSingleLine(true); }
+        for (TextView t : new TextView[] {name, value}) { t.setTextSize(TypedValue.COMPLEX_UNIT_PX, label.getTextSize()); t.setTextColor(0xFFF5F7FA); t.setSingleLine(true); }
         value.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         row.addView(value, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -330,8 +331,8 @@ public final class PanelPolish {
         b.setTag(DONE);
         b.setAllCaps(false);
         b.setStateListAnimator(null);
-        b.setBackground(pill(0xFF3A3B3E, 0, dp, 999));
-        b.setTextColor(0xFFE8EAED);
+        b.setBackground(pill(0xFF222630, 0, dp, 999));
+        b.setTextColor(0xFFF5F7FA);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setMinHeight(Math.round(38 * dp));
         b.setMinimumHeight(Math.round(38 * dp));

@@ -145,6 +145,46 @@ class GalaxyNxUiTest(unittest.TestCase):
         hud = (APP / 'main/java/dev/peanuts/overlay/Hud.java').read_text(encoding='utf-8')
         self.assertIn('p.getString(STYLE, "pill")', hud)
 
+    def test_unified_oneui7_dark_everywhere(self):
+        # Launcher, dialogs, secondary activities, in-game side panel, HUD pill, and launch covers share One UI 7 Dark
+        for xml in (
+            APP / 'main/res/values/colors.xml',
+            APP / 'main/res/values-night/colors.xml',
+            PEANUTS_RES / 'values/peanuts_classic_colors.xml',
+            PEANUTS_RES / 'values-night/peanuts_classic_colors.xml',
+            PEANUTS_RES / 'values/galaxynx_theme.xml',
+            PEANUTS_RES / 'values/peanuts_ingame.xml',
+        ):
+            txt = xml.read_text(encoding='utf-8')
+            self.assertNotIn('#FFFFD43B', txt, f'legacy banana yellow in {xml.name}')
+            self.assertNotIn('#FFD54F', txt, f'legacy banana yellow in {xml.name}')
+            self.assertIn('54A8FF', txt, f'missing One UI 7 Dark Blue accent in {xml.name}')
+
+        galaxynx_theme = (PEANUTS_RES / 'values/galaxynx_theme.xml').read_text(encoding='utf-8')
+        self.assertIn('android:alertDialogTheme', galaxynx_theme)
+
+        look = (APP / 'main/java/dev/peanuts/ingame/Look.java').read_text(encoding='utf-8')
+        self.assertIn('0xFF54A8FF', look)
+        self.assertNotIn('0xFF38BDF8', look)
+
+        side = (LAUNCHER / 'SidePanel.java').read_text(encoding='utf-8')
+        self.assertIn('FOCUS = 0xFF54A8FF', side)
+        self.assertNotIn('FFD54F', side)
+
+        polish = (APP / 'main/java/dev/peanuts/ui/PanelPolish.java').read_text(encoding='utf-8')
+        self.assertIn('ACCENT = 0xFF54A8FF', polish)
+        self.assertNotIn('FFD54F', polish)
+        self.assertNotIn('0xFF4A3920', polish)
+
+        pill_bg = (APP / 'main/java/dev/peanuts/overlay/PillBg.java').read_text(encoding='utf-8')
+        self.assertIn('EDGE = dev.peanuts.ingame.Look.HAIRLINE', pill_bg)
+
+        for ripple_src in (LAUNCHER / 'Ui.java', APP / 'main/java/dev/peanuts/ui/PUi.java', APP / 'main/java/dev/peanuts/ui/ThemeParts.java'):
+            self.assertNotIn('0x336B4423', ripple_src.read_text(encoding='utf-8'), f'brown ripple left in {ripple_src.name}')
+
+        hub = (NX_UI / 'NxGameHub.java').read_text(encoding='utf-8')
+        self.assertNotIn('38BDF8', hub)
+
     def test_adaptive_icon_and_theme_manifest(self):
         manifest = (APP / 'main/AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('android:theme="@style/Theme.GalaxyNX"', manifest)

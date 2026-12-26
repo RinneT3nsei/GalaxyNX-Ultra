@@ -58,12 +58,12 @@ public final class PUi {
         return g;
     }
 
-    /** A touch ripple in peel brown over a shape (the shape is its mask) */
+    /** Clean neutral Material 3 / One UI 7 touch ripple over a shape */
     public static Drawable ripple(Context c, GradientDrawable shape) {
         GradientDrawable mask = new GradientDrawable();   // an opaque copy of the shape: a transparent button (QUIET) still shows its ripple
         mask.setColor(Color.BLACK);
         mask.setCornerRadius(shape.getCornerRadius());
-        return new RippleDrawable(ColorStateList.valueOf(0x336B4423), shape, mask);
+        return new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), shape, mask);
     }
 
     public static Typeface face(int weight) { return Typeface.create(Typeface.SANS_SERIF, weight, false); }

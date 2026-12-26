@@ -62,7 +62,7 @@ public final class Themes {
     /** Chooses a theme for this process and the next ones. The caller recreates what shows (ThemePage) */
     public static void choose(Context c, String k) {
         k = known(k);
-        if ((GLASS.equals(k) || TITANIUM.equals(k)) && !PeanutsPrefs.glassPanelsSet(c)) PeanutsPrefs.glassPanels(c, true);   // Lens and Titanium OLED are made for glass: on, until the player sets it
+        if (GLASS.equals(k) && !PeanutsPrefs.glassPanelsSet(c)) PeanutsPrefs.glassPanels(c, true);   // Lens uses glass; Titanium is pure matte One UI 7 Dark
         ThemeParts.changed();
         PeanutsPrefs.theme(c, k);
         key = k;
@@ -123,8 +123,8 @@ public final class Themes {
         return CLASSIC;
     }
 
-    /** Whether a theme has a background glass can bend (Theme page › Glass): every one but Classic (its peanuts are drawn apart) and Black */
-    public static boolean bends(String k) { return !CLASSIC.equals(k) && !BLACK.equals(k); }
+    /** Whether a theme has a background glass can bend: Titanium stays crisp matte One UI 7 Dark */
+    public static boolean bends(String k) { return !CLASSIC.equals(k) && !BLACK.equals(k) && !TITANIUM.equals(k); }
 
     /** Whether the theme's ground is light whatever Android's dark mode says: Paper, Liquid frost, and Custom on its Light ground */
     public static boolean light(Context c, String k) { return PAPER.equals(k) || FROST.equals(k) || CUSTOM.equals(k) && CustomTheme.light(c); }

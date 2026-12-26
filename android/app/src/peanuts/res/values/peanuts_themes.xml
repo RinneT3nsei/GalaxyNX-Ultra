@@ -39,22 +39,22 @@
         <item name="pnWarnTint">@color/pn_classic_warn_tint</item>
     </style>
 
-    <!-- GalaxyNX Ultra default: deep AMOLED Obsidian for S24 Ultra 120 Hz OLED, Electric Ice accents -->
+    <!-- GalaxyNX Ultra default: Samsung One UI 7 Dark × Material Design 3 (true AMOLED black, matte cards, One UI Dark Blue) -->
     <style name="PeanutsColors.Titanium" parent="">
-        <item name="pnBg">#FF05060A</item>
-        <item name="pnCard">#FF0D111C</item>
-        <item name="pnCardStroke">#FF1F2A42</item>
-        <item name="pnTint">#FF131927</item>
-        <item name="pnBanana">#FF38BDF8</item>
-        <item name="pnBananaDeep">#FF0EA5E9</item>
-        <item name="pnOnBanana">#FF04070E</item>
-        <item name="pnText">#FFF8FAFC</item>
-        <item name="pnText2">#FF9AA8BE</item>
-        <item name="pnAccent">#FF38BDF8</item>
+        <item name="pnBg">#FF000000</item>
+        <item name="pnCard">#FF17191F</item>
+        <item name="pnCardStroke">#FF242832</item>
+        <item name="pnTint">#FF222630</item>
+        <item name="pnBanana">#FF54A8FF</item>
+        <item name="pnBananaDeep">#FF3B8CE6</item>
+        <item name="pnOnBanana">#FF05080F</item>
+        <item name="pnText">#FFF5F7FA</item>
+        <item name="pnText2">#FF9EA7B8</item>
+        <item name="pnAccent">#FF54A8FF</item>
         <item name="pnLeaf">#FF34D399</item>
         <item name="pnOnLeaf">#FF052418</item>
         <item name="pnDanger">#FFF87171</item>
-        <item name="pnDangerTint">#FF2D141B</item>
+        <item name="pnDangerTint">#FF2A1419</item>
         <item name="pnWarnTint">#FF2A2112</item>
     </style>
 

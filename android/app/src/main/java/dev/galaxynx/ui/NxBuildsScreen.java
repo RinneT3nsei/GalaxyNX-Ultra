@@ -88,7 +88,7 @@ public final class NxBuildsScreen extends FrameLayout {
 
         LinearLayout titleCol = new LinearLayout(c);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        TextView heading = NxTheme.label(c, "Сборки", 22f, NxTheme.TEXT_PRIMARY, 800);
+        TextView heading = NxTheme.label(c, "Сборки", 24f, NxTheme.TEXT_PRIMARY, 800);
         heading.setSingleLine(true);
         TextView sub = NxTheme.label(c, "Компиляция кода и шейдеров · Adreno 750", 12.5f, NxTheme.TEXT_SECONDARY, 500);
         sub.setSingleLine(true);

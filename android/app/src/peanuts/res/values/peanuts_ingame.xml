@@ -1,25 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The in-game menus' solid icons (drawable/pis_*.xml, design/peanuts-native/icons SOLID): a solid shell and a kernel in the accent.
-         dev.peanuts.ingame.Look applies one of the styles below to a copy of the theme and draws the icon with it -->
+    <!-- GalaxyNX Ultra in-game quick menu solid icons (Samsung One UI 7 Dark × Material 3) -->
     <attr name="pnSolidBase" format="color" />
     <attr name="pnSolidAccent" format="color" />
 
-    <!-- The quick menu's rail at rest: a muted grey with a muted banana -->
+    <!-- Unselected rail icons: clean cool slate -->
     <style name="PeanutsSolidRest">
-        <item name="pnSolidBase">#FFAEB3BA</item>
-        <item name="pnSolidAccent">#FFD9B45A</item>
+        <item name="pnSolidBase">#FF8E97A8</item>
+        <item name="pnSolidAccent">#FF54A8FF</item>
     </style>
-    <!-- The selected tab, on the peanut-brown block: peanut cream with banana yellow -->
+    <!-- Selected tab icon: crisp white + One UI Blue accent -->
     <style name="PeanutsSolidSelected">
-        <item name="pnSolidBase">#FFFFF1D2</item>
-        <item name="pnSolidAccent">#FFFFD54F</item>
+        <item name="pnSolidBase">#FFF5F7FA</item>
+        <item name="pnSolidAccent">#FF54A8FF</item>
     </style>
-    <!-- The game menu's rows and the quick menu's back button: the panel's text colour with banana yellow -->
+    <!-- Action icons & back button: crisp white + One UI Blue accent -->
     <style name="PeanutsSolidMenu">
-        <item name="pnSolidBase">#FFE8EAED</item>
-        <item name="pnSolidAccent">#FFFFD54F</item>
+        <item name="pnSolidBase">#FFF5F7FA</item>
+        <item name="pnSolidAccent">#FF54A8FF</item>
     </style>
-    <!-- The game page's Cheats row (upstream's strings.xml): the cheats are the quick menu's Cheats tab now (InGamePanel) -->
-    <string name="cheats_on">Cheat list in the quick menu (Cheats tab). Cheated values are stored when the game saves</string>
+    <string name="cheats_on">Список читов в меню паузы (вкладка Читы). Изменения сохраняются вместе с игрой</string>
 </resources>

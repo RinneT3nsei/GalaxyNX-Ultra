@@ -17,9 +17,9 @@ import java.util.Map;
 public final class Look {
     private Look() {}
 
-    // GalaxyNX Ultra Obsidian AMOLED & Electric Ice palette (in-game Command Deck, Quick Menu, Telemetry HUD)
-    public static final int SHEET = 0xF20A0E18, ROW = 0xFF131A29, CHIP = 0xFF1B2438, TEXT = 0xFFF8FAFC, QUIET = 0xFF9AA8BE, YELLOW = 0xFF38BDF8, ON_YELLOW = 0xFF04070E;
-    public static final int RAIL = 0xFF060910, RAIL_EDGE = 0xFF1D283E, PEANUT = 0xFF152942, TAN = 0xFF7DD3FC, BAD = 0xFFFBBF24, SCRIM = 0xA8030509, HAIRLINE = 0xFF23324D;
+    // Samsung One UI 7 Dark × Material Design 3 palette (In-Game Pause Deck, Quick Menu, Telemetry HUD)
+    public static final int SHEET = 0xF514171F, ROW = 0xFF1C2029, CHIP = 0xFF222630, TEXT = 0xFFF5F7FA, QUIET = 0xFF9EA7B8, YELLOW = 0xFF54A8FF, ON_YELLOW = 0xFF05080F;
+    public static final int RAIL = 0xFF0E1015, RAIL_EDGE = 0x14FFFFFF, PEANUT = 0x2654A8FF, TAN = 0xFF8E97A8, BAD = 0xFFFBBF24, SCRIM = 0xB8000000, HAIRLINE = 0x18FFFFFF;
 
     /** The solid icons' colours: REST (the rail, not selected), SELECTED (the selected tab), MENU (the game menu's rows, the back button) */
     public enum Ink {
@@ -66,8 +66,8 @@ public final class Look {
     /** The controller's focus: the panel's own frame (SidePanel.focusMoved), a yellow ring with a light yellow tint, here with the row's corners */
     public static GradientDrawable focus(Context c, float radiusDp) {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(0x2838BDF8);
-        d.setStroke(Math.round(2.5f * c.getResources().getDisplayMetrics().density), YELLOW);
+        d.setColor(0x2454A8FF);
+        d.setStroke(Math.round(2f * c.getResources().getDisplayMetrics().density), YELLOW);
         d.setCornerRadius(radiusDp * c.getResources().getDisplayMetrics().density);
         return d;
     }

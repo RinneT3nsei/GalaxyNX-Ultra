@@ -96,13 +96,13 @@ public final class NxGameHub extends FrameLayout {
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         FrameLayout playCircle = new FrameLayout(c);
-        playCircle.setBackground(NxGlass.heroButton(c, NxTheme.ACCENT, 12));
+        playCircle.setBackground(NxGlass.heroButton(c, NxTheme.ACCENT, 999));
         playCircle.setContentDescription("Запустить игру");
         playCircle.addView(NxIcons.view(c, NxIcons.Glyph.PLAY, NxTheme.TEXT_ON_ACCENT, 19),
                 new LayoutParams(NxTheme.dp(c, 19), NxTheme.dp(c, 19), Gravity.CENTER));
         NxGlass.interactive(playCircle, NxTheme.ACCENT);
         playCircle.setOnClickListener(v -> host.onLaunchGame(game));
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(NxTheme.dp(c, 42), NxTheme.dp(c, 40));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
         plp.leftMargin = NxTheme.dp(c, 10);
         header.addView(playCircle, plp);
 
@@ -314,9 +314,9 @@ public final class NxGameHub extends FrameLayout {
     private void buildExpertTab(Context c) {
         bodyHost.addView(NxComponents.sectionHeader(c, "Быстрые S24 Ultra пресеты (Extra environment)"));
         LinearLayout envCard = NxComponents.glassGroup(c);
-        envCard.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 12), NxTheme.dp(c, 12), NxTheme.dp(c, 12));
+        envCard.setPadding(NxTheme.dp(c, 16), NxTheme.dp(c, 16), NxTheme.dp(c, 16), NxTheme.dp(c, 16));
 
-        TextView hint = NxTheme.label(c, "Нажмите на чип, чтобы добавить или убрать переменную окружения для этой игры:", 12f, NxTheme.TEXT_SECONDARY, 400);
+        TextView hint = NxTheme.label(c, "Нажмите на чип, чтобы добавить или убрать переменную окружения для этой игры:", 12.5f, NxTheme.TEXT_SECONDARY, 400);
         envCard.addView(hint);
 
         EditText envEditor = new EditText(c);
@@ -329,10 +329,10 @@ public final class NxGameHub extends FrameLayout {
         envEditor.setMinLines(3);
         envEditor.setMaxLines(7);
         envEditor.setGravity(Gravity.TOP | Gravity.START);
-        envEditor.setBackground(NxGlass.round(c, NxTheme.BG_VOID, NxTheme.GLASS_STROKE, 14));
-        envEditor.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 10), NxTheme.dp(c, 12), NxTheme.dp(c, 10));
+        envEditor.setBackground(NxGlass.round(c, NxTheme.BG_SURFACE, 0, 16));
+        envEditor.setPadding(NxTheme.dp(c, 14), NxTheme.dp(c, 12), NxTheme.dp(c, 14), NxTheme.dp(c, 12));
 
-        // 1-tap preset chips
+        // 1-tap preset chips (clean matte M3 tonal pills, zero harsh borders)
         HorizontalScrollView chipScroll = new HorizontalScrollView(c);
         chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chipRow = new LinearLayout(c);
@@ -343,8 +343,8 @@ public final class NxGameHub extends FrameLayout {
             TextView chip = NxTheme.mono(c, (present ? "✓ " : "+ ") + S24U_PRESETS[i][0], 11.5f,
                     present ? NxTheme.TEXT_ON_ACCENT : NxTheme.ACCENT, 700);
             chip.setBackground(present
-                    ? NxGlass.round(c, NxTheme.ACCENT, 0, 999)
-                    : NxGlass.round(c, 0x1E38BDF8, 0x5538BDF8, 999));
+                    ? NxGlass.heroButton(c, NxTheme.ACCENT, 999)
+                    : NxGlass.pillButton(c, NxTheme.withAlpha(NxTheme.ACCENT, 26), 0, 999));
             chip.setPadding(NxTheme.dp(c, 12), NxTheme.dp(c, 7), NxTheme.dp(c, 12), NxTheme.dp(c, 7));
             NxGlass.interactive(chip, NxTheme.ACCENT);
             chip.setOnClickListener(v -> {
