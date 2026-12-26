@@ -993,7 +993,7 @@ static int present_one(const pq_item *it) {
     int st_mode = stretch_wanted();
     if (st_mode == 2 || st_mode == 3) vka_fit_crop(ew, eh, st_mode, &cx, &cy, &cw, &ch);
     int fw = cw;
-    { static uint32_t pa_gen = ~0u; static int pa_aw, pa_ah; uint32_t g = vka_env_gen();
+    { static uint32_t pa_gen = ~0u; static int pa_aw, pa_ah; uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
       if (__builtin_expect(g != pa_gen, 0)) { pa_gen = g; pa_aw = pa_ah = 0; char pab[32]; if (vka_env_str("DM_VK_PICTURE_ASPECT", pab, sizeof pab) > 0 && sscanf(pab, "%d:%d", &pa_aw, &pa_ah) != 2) pa_aw = pa_ah = 0; }
       if (pa_aw > 0 && pa_ah > 0) fw = (int)((long)ch * pa_aw / pa_ah); }
     int fr[4]; vka_fit_rect(ew, eh, fw, ch, st_mode != 0, picture_size(), g_place_x, g_place_y, fr);
