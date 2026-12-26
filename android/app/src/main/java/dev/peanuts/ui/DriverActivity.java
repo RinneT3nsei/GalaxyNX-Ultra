@@ -20,7 +20,10 @@ import android.widget.ProgressBar;
 import android.widget.RadioButton;
 import android.widget.TextView;
 
-import dev.nxnative.android.BananaBackgroundView;
+import dev.galaxynx.ui.NxComponents;
+import dev.galaxynx.ui.NxGlass;
+import dev.galaxynx.ui.NxIcons;
+import dev.galaxynx.ui.NxTheme;
 import dev.nxnative.android.R;
 
 import org.json.JSONArray;
@@ -65,11 +68,11 @@ public final class DriverActivity extends Activity {
     /** What a source is, in a sentence; a source upstream adds later shows its address only */
     private static final Map<String, String> ABOUT = new HashMap<>();
     static {
-        ABOUT.put("MrPurple666/purple-turnip", "Mesa Turnip builds supporting Adreno 750 (Snapdragon 8 Gen 3).");
-        ABOUT.put("K11MCH1/AdrenoToolsDrivers", "Mesa Turnip and Qualcomm Adreno 7xx driver packages.");
-        ABOUT.put("Weab-chan/freedreno_turnip-CI", "Bi-weekly Mesa Turnip builds for Adreno 7xx / 750.");
-        ABOUT.put("StevenMXZ/Adreno-Tools-Drivers", "Mesa Turnip and Qualcomm Adreno driver packages.");
-        ABOUT.put("Balemuni/Balemunis-Aurora", "Tuned Mesa Turnip builds for Snapdragon 8 Gen 2 / 8 Gen 3 (Adreno 7xx).");
+        ABOUT.put("MrPurple666/purple-turnip", "Сборки Mesa Turnip с поддержкой Adreno 750 (Snapdragon 8 Gen 3).");
+        ABOUT.put("K11MCH1/AdrenoToolsDrivers", "Драйверы Mesa Turnip и Qualcomm для Adreno 7xx.");
+        ABOUT.put("Weab-chan/freedreno_turnip-CI", "Регулярные CI-сборки Mesa Turnip для Adreno 7xx / 750.");
+        ABOUT.put("StevenMXZ/Adreno-Tools-Drivers", "Пакеты Mesa Turnip и Qualcomm Adreno (for Adreno 7xx / 8xx).");
+        ABOUT.put("Balemuni/Balemunis-Aurora", "Настроенные сборки Mesa Turnip для Snapdragon 8 Gen 2 / 8 Gen 3 (Adreno 7xx).");
     }
 
     static final class Asset {
@@ -95,6 +98,7 @@ public final class DriverActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout content;
     private String gameTitleId, gameName;   // null title ID means the app-wide driver
+    private boolean downloadOnly;
     private String[] source;   // { owner/name, label } while a source's page shows
     private int shown = SHOWN;
     private Job job;   // one install at a time
@@ -107,6 +111,10 @@ public final class DriverActivity extends Activity {
 
     public static void open(Activity a) { a.startActivity(new Intent(a, DriverActivity.class)); }
 
+    public static void openDownload(Activity a) {
+        a.startActivity(new Intent(a, DriverActivity.class).putExtra("download_only", true));
+    }
+
     public static void openForGame(Activity a, String titleId, String gameName) {
         Intent intent = new Intent(a, DriverActivity.class).putExtra("title_id", titleId).putExtra("game_name", gameName);
         a.startActivityForResult(intent, REQUEST_GAME);
@@ -116,9 +124,9 @@ public final class DriverActivity extends Activity {
         super.onCreate(saved);
         gameTitleId = getIntent().getStringExtra("title_id");
         gameName = getIntent().getStringExtra("game_name");
+        downloadOnly = getIntent().getBooleanExtra("download_only", false);
         FrameLayout frame = new FrameLayout(this);
-        frame.setBackgroundColor(PUi.col(this, R.color.bn_bg));
-        frame.addView(new BananaBackgroundView(this), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        frame.setBackgroundColor(NxTheme.BG_VOID);
         setContentView(frame);
         content = PUi.page(this, frame, 760);
         ((View) content.getParent()).setFocusable(false);   // past a long text the page scrolls on; as the focus itself it would grey out whole
@@ -164,69 +172,92 @@ public final class DriverActivity extends Activity {
     // ---- The main page ----
 
     private void main() {
-        content.addView(PUi.header(this, PUi.back(this, v -> finish()), "GPU driver", gameName, null));
-        PUi.add(content, PUi.body(this, "System is the phone's own driver. A custom one can make a game run faster or look right, and another game worse. "
-                + (gameTitleId != null ? "Your choice applies to this game on its next start." : "Your choice applies to games using the app default.")), 4);
-
-        List<DriverPort.Driver> drivers = new ArrayList<>();
-        String chosen = null;
-        String defaultTitle = "Default (System)";
-        try {
-            drivers = DriverPort.installed(this);
-            File appDriver = DriverPort.selected(this);
-            String appChoice = appDriver == null ? null : appDriver.getName();
-            if (gameTitleId == null) {
-                chosen = appChoice;
-            } else {
-                chosen = DriverPort.gameChoice(this, gameTitleId);
-                String recommended = DriverPort.gameRecommendation(this, gameTitleId);
-                defaultTitle = recommended == null ? "Default (" + driverName(drivers, appChoice) + ")"
-                        : "Recommended (" + driverName(drivers, recommended) + ")";
-            }
-        }
-        catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "gpu drivers: " + e); }
         String gpu = DriverPort.gpu();
-
-        PUi.add(content, PUi.section(this, "On this phone"), PUi.SECTION_GAP);
-        LinearLayout list = PUi.add(content, PUi.listCard(this), 8);
-        boolean useDefault = gameTitleId != null && chosen == null;
-        if (gameTitleId != null)
-            list.addView(choice(defaultTitle, "Follow the recommendation for this game or the app default.", useDefault, null, true));
-        boolean useSystem = !useDefault && pickedDriver(drivers, chosen) == null;
-        list.addView(choice("System", gpu != null ? "The phone's own driver for its " + gpu + "." : "The phone's own driver.", useSystem, null, false));
-        for (DriverPort.Driver d : drivers) list.addView(choice(d.name, withProblem(about(d), problem(d)), d.dir.getName().equals(chosen), d, false));
-
-        PUi.add(content, PUi.section(this, "Add a driver"), PUi.SECTION_GAP);
         String family = DriverMatch.family(gpu);
-        if (gpu != null) PUi.add(content, PUi.small(this, "This phone's GPU is " + gpu + ". "
-                + (family == null ? "Look for drivers made for Adreno 7xx / 750."
-                : "Look for drivers made for Adreno " + family + " (Adreno 750).")), 8);
-        LinearLayout sources = PUi.add(content, PUi.listCard(this), 8);
+        content.addView(PUi.header(this, PUi.back(this, v -> finish()),
+                downloadOnly ? "Скачать драйвер" : "GPU драйверы",
+                gameName != null ? gameName : (gpu != null ? gpu : "Adreno 750"), null));
+
+        if (!downloadOnly) {
+            PUi.add(content, PUi.body(this, "Системный драйвер — штатный Qualcomm Adreno 750. Кастомный драйвер (Turnip / Qualcomm) может ускорить игры или убрать графические артефакты."), 4);
+
+            List<DriverPort.Driver> drivers = new ArrayList<>();
+            String chosen = null;
+            String defaultTitle = "По умолчанию (Системный)";
+            try {
+                drivers = DriverPort.installed(this);
+                File appDriver = DriverPort.selected(this);
+                String appChoice = appDriver == null ? null : appDriver.getName();
+                if (gameTitleId == null) {
+                    chosen = appChoice;
+                } else {
+                    chosen = DriverPort.gameChoice(this, gameTitleId);
+                    String recommended = DriverPort.gameRecommendation(this, gameTitleId);
+                    defaultTitle = recommended == null ? "По умолчанию (" + driverName(drivers, appChoice) + ")"
+                            : "Рекомендуется (" + driverName(drivers, recommended) + ")";
+                }
+            }
+            catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "gpu drivers: " + e); }
+
+            PUi.add(content, NxComponents.sectionHeader(this, "Установленные на телефоне"), 6);
+            LinearLayout list = NxComponents.glassGroup(this);
+            boolean useDefault = gameTitleId != null && chosen == null;
+            if (gameTitleId != null)
+                list.addView(choice(defaultTitle, "Использовать рекомендацию игры или общий драйвер.", useDefault, null, true));
+            boolean useSystem = !useDefault && pickedDriver(drivers, chosen) == null;
+            list.addView(choice("Системный (Qualcomm)", gpu != null ? "Штатный драйвер телефона для " + gpu : "Штатный драйвер телефона", useSystem, null, false));
+            for (DriverPort.Driver d : drivers) list.addView(choice(d.name, withProblem(about(d), problem(d)), d.dir.getName().equals(chosen), d, false));
+            content.addView(list);
+        }
+
+        // Hardware compatibility hint pill for Samsung S24 Ultra (Adreno 750 / 7xx)
+        LinearLayout gpuHint = new LinearLayout(this);
+        gpuHint.setOrientation(LinearLayout.VERTICAL);
+        gpuHint.setBackground(NxGlass.card(this, NxTheme.BG_ELEVATED, 0, 20));
+        gpuHint.setPadding(NxTheme.dp(this, 16), NxTheme.dp(this, 14), NxTheme.dp(this, 16), NxTheme.dp(this, 14));
+        gpuHint.addView(NxComponents.statusPill(this, "Ваш GPU: " + (gpu != null ? gpu : "Adreno 750")
+                + " — ищите for Adreno " + (family != null ? family : "7xx"), NxTheme.ACCENT));
+        TextView hintDesc = NxTheme.label(this, "Выберите источник ниже — напротив каждого файла будет указано, для каких Adreno он собран (например, for Adreno 7xx).",
+                12.5f, NxTheme.TEXT_SECONDARY, 400);
+        LinearLayout.LayoutParams hdlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdlp.topMargin = NxTheme.dp(this, 8);
+        gpuHint.addView(hintDesc, hdlp);
+        PUi.add(content, gpuHint, 10);
+
+        PUi.add(content, NxComponents.sectionHeader(this, "Источники драйверов (GitHub)"), 4);
+        LinearLayout sources = NxComponents.glassGroup(this);
         String[][] all = new String[0][];
         try { all = DriverPort.sources(); } catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "driver sources: " + e); }
         View focus = null;
-        for (String[] s : all) {
+        for (int idx = 0; idx < all.length; idx++) {
+            String[] s = all[idx];
+            if (idx > 0) sources.addView(NxComponents.divider(this));
             String about = ABOUT.get(s[0]);
             LinearLayout r = row(s[1], (about != null ? about + "\n" : "") + "github.com/" + s[0], v -> openSource(s));
             r.addView(chevron());
             sources.addView(r);
             if (s[0].equals(focusSource)) focus = r;
         }
+        content.addView(sources);
 
-        PUi.add(content, PUi.section(this, "From a file"), PUi.SECTION_GAP);
-        LinearLayout files = PUi.add(content, PUi.listCard(this), 8);
+        PUi.add(content, NxComponents.sectionHeader(this, "Установка из файла (.zip)"), 4);
+        LinearLayout files = NxComponents.glassGroup(this);
         List<File> zips = new ArrayList<>();
         try { zips = DriverPort.zips(this); } catch (ReflectiveOperationException | RuntimeException e) { Log.w(TAG, "driver zips: " + e); }
-        for (File z : zips) {
-            LinearLayout r = row(z.getName(), "In the app's driver folder.", null);
-            Button b = PUi.button(this, "Install", PUi.Kind.TONAL, v -> installFile(z.getName(), () -> DriverPort.install(this, z)));
+        for (int idx = 0; idx < zips.size(); idx++) {
+            File z = zips.get(idx);
+            if (idx > 0) files.addView(NxComponents.divider(this));
+            LinearLayout r = row(z.getName(), "В папке драйверов приложения", null);
+            Button b = PUi.button(this, "Установить", PUi.Kind.TONAL, v -> installFile(z.getName(), () -> DriverPort.install(this, z)));
             b.setEnabled(!installing);
             r.addView(b);
             files.addView(r);
         }
-        LinearLayout pick = row("Pick a zip file", "A driver zip with its meta.json, from anywhere on the phone.", v -> pickZip());
+        if (!zips.isEmpty()) files.addView(NxComponents.divider(this));
+        LinearLayout pick = row("Выбрать .zip файл вручную", "Драйвер AdrenoTools с meta.json из памяти телефона", v -> pickZip());
         pick.addView(chevron());
         files.addView(pick);
+        content.addView(files);
         if (installing) {
             ProgressBar bar = Strip.card(this);
             bar.setIndeterminate(true);
@@ -364,87 +395,141 @@ public final class DriverActivity extends Activity {
             return;
         }
         if (r.error != null) {
-            PUi.add(content, PUi.body(this, "The releases did not load: " + r.error + ". Check the connection and try again."), 16);
+            PUi.add(content, PUi.body(this, "Не удалось загрузить релизы: " + r.error + ". Проверьте интернет и попробуйте снова."), 16);
             LinearLayout row = PUi.row(this);
-            row.addView(PUi.button(this, "Try again", PUi.Kind.TONAL, v -> { READ.remove(repo); render(); }), PUi.wrap());
+            row.addView(PUi.button(this, "Повторить", PUi.Kind.TONAL, v -> { READ.remove(repo); render(); }), PUi.wrap());
             PUi.add(content, row, 10);
             return;
         }
-        if (r.releases.isEmpty()) { PUi.add(content, PUi.body(this, "This source has no driver zips in its releases."), 16); return; }
+        if (r.releases.isEmpty()) { PUi.add(content, PUi.body(this, "В этом источнике пока нет .zip архивов драйверов."), 16); return; }
         String phone = DriverMatch.family(DriverPort.gpu());
+        if (phone == null) phone = "7xx";
         Map<String, String> from = installedFrom();
-        for (int i = 0; i < r.releases.size() && i < shown; i++) PUi.add(content, release(r.releases.get(i), phone, from), i == 0 ? 16 : 12);
+        for (int i = 0; i < r.releases.size() && i < shown; i++) PUi.add(content, release(r.releases.get(i), phone, from), i == 0 ? 14 : 10);
         if (r.releases.size() > shown) {
             LinearLayout row = PUi.row(this);
-            row.addView(PUi.button(this, "Show older releases", PUi.Kind.TONAL, v -> { shown += SHOWN; render(); }), PUi.wrap());
+            row.addView(PUi.button(this, "Показать более старые релизы", PUi.Kind.TONAL, v -> { shown += SHOWN; render(); }), PUi.wrap());
             PUi.add(content, row, 12);
         }
     }
 
-    /** A release, short: its name and date, Notes and Install on the right (with several files: Notes there, the files below, each with Install); the
-     *  notes open under it */
+    /** One UI 7 Dark release card with Adreno compatibility badges ("for Adreno 7xx", etc.) and clean zero-overlap buttons. */
     private View release(Release r, String phone, Map<String, String> from) {
-        LinearLayout card = PUi.card(this);
-        card.setPadding(PUi.dp(this, 18), PUi.dp(this, 12), PUi.dp(this, 12), PUi.dp(this, 12));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(NxGlass.card(this, NxTheme.BG_ELEVATED, 0, 22));
+        card.setPadding(NxTheme.dp(this, 16), NxTheme.dp(this, 14), NxTheme.dp(this, 16), NxTheme.dp(this, 14));
         String when = (r.prerelease ? "Pre-release, " : "") + day(r.date);
         TextView notes = null;
-        Button toggle = null;
+        TextView toggle = null;
         if (!r.notes.trim().isEmpty()) {
             String key = source[0] + "\n" + r.title;
             TextView n = notes = GitHubTextStyle.view(this, r.notes);
-            n.setFocusable(false);   // the buttons are the stops; the page scrolls with them
-            n.setPadding(0, 0, 0, 0);
+            n.setFocusable(false);
+            n.setPadding(0, NxTheme.dp(this, 4), 0, NxTheme.dp(this, 4));
             n.setVisibility(openNotes.contains(key) ? View.VISIBLE : View.GONE);
-            Button t = toggle = PUi.button(this, openNotes.contains(key) ? "Hide notes" : "Notes", PUi.Kind.QUIET, null);
+            TextView t = toggle = NxTheme.label(this, openNotes.contains(key) ? "Скрыть заметки" : "Заметки", 12.5f, NxTheme.ACCENT, 700);
+            t.setBackground(NxGlass.pillButton(this, NxTheme.withAlpha(NxTheme.ACCENT, 24), 0, 999));
+            t.setPadding(NxTheme.dp(this, 12), NxTheme.dp(this, 7), NxTheme.dp(this, 12), NxTheme.dp(this, 7));
             t.setOnClickListener(v -> {
                 boolean open = !openNotes.remove(key);
                 if (open) openNotes.add(key);
                 n.setVisibility(open ? View.VISIBLE : View.GONE);
-                t.setText(open ? "Hide notes" : "Notes");
+                t.setText(open ? "Скрыть заметки" : "Заметки");
             });
         }
-        if (r.assets.size() == 1) card.addView(file(r.assets.get(0), r.title, when, phone, from, toggle));
-        else {
+        if (r.assets.size() == 1) {
+            card.addView(file(r.assets.get(0), r.title, when, phone, from, toggle));
+            if (notes != null) PUi.add(card, notes, 10);
+        } else {
             LinearLayout head = PUi.row(this);
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(PUi.text(this, r.title, 17, R.color.bn_text, 700));
-            col.addView(PUi.small(this, when + ", " + r.assets.size() + " files."));
+            col.addView(NxTheme.label(this, r.title, 16.5f, NxTheme.TEXT_PRIMARY, 800));
+            col.addView(NxTheme.label(this, when + ", " + r.assets.size() + " файлов", 12f, NxTheme.TEXT_SECONDARY, 500));
             head.addView(col, PUi.weight());
             if (toggle != null) head.addView(toggle);
             card.addView(head);
+            if (notes != null) PUi.add(card, notes, 10);
+            for (int i = 0; i < r.assets.size(); i++) {
+                View div = NxComponents.divider(this);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, NxTheme.dp(this, 1)));
+                dlp.topMargin = NxTheme.dp(this, 10);
+                dlp.bottomMargin = NxTheme.dp(this, 10);
+                card.addView(div, dlp);
+                card.addView(file(r.assets.get(i), null, null, phone, from, null));
+            }
         }
-        if (notes != null) PUi.add(card, notes, 10);
-        if (r.assets.size() > 1) for (Asset a : r.assets) PUi.add(card, file(a, null, null, phone, from, null), 12);
         return card;
     }
 
-    /** A file's row: its name over its size and GPUs (a release's only file: the release's name, and its date first), Install on the right; under it,
-     *  its progress or its result */
+    /** A file's block: full-width title, clear "for Adreno 7xx" compatibility badge, size/date, and clean One UI 7 Install button. */
     private View file(Asset a, String title, String when, String phone, Map<String, String> from, View beside) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout top = PUi.row(this);
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(title != null ? PUi.text(this, title, 17, R.color.bn_text, 700) : PUi.text(this, a.name, 15, R.color.bn_text, 600));
+
+        TextView nameTv = NxTheme.label(this, title != null ? title : a.name, title != null ? 16.5f : 14.5f, NxTheme.TEXT_PRIMARY, 700);
+        box.addView(nameTv);
+
         String gpus = DriverMatch.words(a.gpus);
         boolean other = DriverMatch.otherGpu(a.gpus, phone);
-        col.addView(PUi.small(this, (when != null ? when + ", " : "") + mb(a.size) + (gpus.isEmpty() ? "." : ", for " + gpus + ".")));
+        boolean fits7xx = !gpus.isEmpty() && !other;
+        String meta = (when != null ? when + ", " : "") + mb(a.size) + (gpus.isEmpty() ? "" : ", for " + gpus);
+        TextView metaTv = NxTheme.label(this, meta, 12.5f, NxTheme.TEXT_SECONDARY, 500);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = NxTheme.dp(this, 3);
+        box.addView(metaTv, mlp);
+
+        // Compatibility & installed status badges (clean One UI 7 pills)
         boolean installed = from.containsKey(a.url);
         boolean mine = job != null && job.url.equals(a.url);
-        if (other) PUi.add(col, PUi.status(this, "Not made for this phone's " + DriverPort.gpu(), R.color.bn_danger), 2);
-        else if (installed && !(mine && job.finished)) PUi.add(col, PUi.status(this, "Installed from this file", R.color.bn_leaf), 2);   // else the install's own line says it
-        top.addView(col, PUi.weight());
-        Button b = PUi.button(this, installed ? "Install again" : "Install", other || installed ? PUi.Kind.TONAL : PUi.Kind.PRIMARY, v -> {
+        LinearLayout pills = new LinearLayout(this);
+        pills.setOrientation(LinearLayout.HORIZONTAL);
+        if (other) {
+            pills.addView(NxComponents.statusPill(this, "for " + gpus + " — не для Adreno 750", NxTheme.STATUS_DANGER));
+        } else if (fits7xx) {
+            pills.addView(NxComponents.statusPill(this, "for " + gpus + " — подходит для S24 Ultra", NxTheme.STATUS_OK));
+        }
+        if (installed && !(mine && job.finished)) {
+            TextView instPill = NxComponents.statusPill(this, "Установлен", NxTheme.ACCENT);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (pills.getChildCount() > 0) ilp.leftMargin = NxTheme.dp(this, 6);
+            pills.addView(instPill, ilp);
+        }
+        if (pills.getChildCount() > 0) {
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.topMargin = NxTheme.dp(this, 7);
+            box.addView(pills, plp);
+        }
+
+        // Action row (zero overlap with long filenames!)
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        View.OnClickListener installClick = v -> {
+            if (installing) return;
             if (!other) { download(a); return; }
-            new Sheet(this).setTitle("Install " + a.name + "?").setMessage("It is made for " + gpus + ". This phone's GPU is " + DriverPort.gpu()
-                    + ", so games may not start with it. You can pick System again at any time.").setPositiveButton("Install", (d, w) -> download(a)).setNegativeButton("Cancel", null).show();
-        });
-        b.setEnabled(!installing);
-        if (beside != null) top.addView(beside);
-        top.addView(b);
-        box.addView(top);
+            new Sheet(this).setTitle("Установить " + a.name + "?")
+                    .setMessage("Этот драйвер собран for " + gpus + ". На вашем S24 Ultra стоит " + (DriverPort.gpu() != null ? DriverPort.gpu() : "Adreno 750")
+                            + ", поэтому игры с ним могут не запуститься. Вы всегда сможете вернуть системный драйвер.")
+                    .setPositiveButton("Установить всё равно", (d, w) -> download(a))
+                    .setNegativeButton("Отмена", null).show();
+        };
+        LinearLayout installBtn = (other || installed)
+                ? NxComponents.glassButton(this, NxIcons.Glyph.ADD, installed ? "Установить заново" : "Установить",
+                other ? NxTheme.STATUS_WARN : NxTheme.TEXT_PRIMARY, installClick)
+                : NxComponents.heroPlayButton(this, NxIcons.Glyph.ADD, "Установить", NxTheme.ACCENT, installClick);
+        installBtn.setAlpha(installing ? 0.5f : 1f);
+        actions.addView(installBtn, new LinearLayout.LayoutParams(0, NxTheme.dp(this, 42), 1f));
+        if (beside != null) {
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.leftMargin = NxTheme.dp(this, 8);
+            actions.addView(beside, blp);
+        }
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        alp.topMargin = NxTheme.dp(this, 10);
+        box.addView(actions, alp);
+
         if (mine) {
             if (!job.finished) {
                 jobBar = Strip.card(this);
@@ -510,8 +595,8 @@ public final class DriverActivity extends Activity {
     }
 
     private String installedMessage(DriverPort.Driver d) {
-        return "Installed and picked " + d.name + (gameTitleId == null ? "." : " for this game.")
-                + " It applies from the next game start.";
+        return "Установлен и выбран драйвер " + d.name + (gameTitleId == null ? "." : " для этой игры.")
+                + " Применится при следующем запуске.";
     }
 
     private void load(String repo) {

@@ -849,12 +849,17 @@ final class NxMainBridge implements NxHostActions {
         List<NxModels.DriverItem> list = new ArrayList<>();
         GpuDriver.Info selected = GpuDriver.selected(a);
         list.add(new NxModels.DriverItem("", "Qualcomm Adreno 750 (Системный)", "Сток Android 14/15", "Qualcomm",
-                null, true, selected == null, false));
+                "for Adreno 750", "", null, true, selected == null, false));
         for (GpuDriver.Info info : GpuDriver.installed(a)) {
             boolean isSel = selected != null && selected.dir.equals(info.dir);
             String bad = GpuDriver.problemText(a, info);
-            list.add(new NxModels.DriverItem(info.dir.getName(), info.name, info.version, info.vendor, bad,
-                    false, isSel, GpuDriver.recommended(info)));
+            java.util.TreeSet<String> fams = dev.peanuts.ui.DriverMatch.families(info.name + " " + info.dir.getName());
+            if (fams.isEmpty()) fams = dev.peanuts.ui.DriverMatch.noted(info.description);
+            if (fams.isEmpty()) fams = dev.peanuts.ui.DriverMatch.families(info.description);
+            String words = dev.peanuts.ui.DriverMatch.words(fams);
+            String compat = words.isEmpty() ? "" : "for " + words;
+            list.add(new NxModels.DriverItem(info.dir.getName(), info.name, info.version, info.vendor,
+                    compat, info.description, bad, false, isSel, GpuDriver.recommended(info)));
         }
         return list;
     }
@@ -876,7 +881,7 @@ final class NxMainBridge implements NxHostActions {
     }
 
     @Override public void downloadDriverOnline() {
-        DriverFetch.dialog(a, MainActivity.PICK_DRIVER_CODE);
+        dev.peanuts.ui.DriverActivity.openDownload(a);
     }
 
     @Override public void removeDriver(NxModels.DriverItem driver, Runnable onChanged) {

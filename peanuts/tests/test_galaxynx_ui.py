@@ -131,6 +131,15 @@ class GalaxyNxUiTest(unittest.TestCase):
         scanner = (APP / 'main/java/dev/peanuts/ui/LibraryScanner.java').read_text(encoding='utf-8')
         self.assertIn('AppStorage.pack(ctx, t.titleId)', scanner)
 
+    def test_driver_adreno_compat_labels(self):
+        bridge = (LAUNCHER / 'NxMainBridge.java').read_text(encoding='utf-8')
+        self.assertIn('DriverActivity.openDownload(a)', bridge)
+        self.assertIn('DriverMatch.words(', bridge)
+        da = (APP / 'main/java/dev/peanuts/ui/DriverActivity.java').read_text(encoding='utf-8')
+        self.assertIn('public static void openDownload(', da)
+        self.assertIn('for " + gpus', da)
+        self.assertIn('NxGlass.card(', da)
+
     def test_main_activity_uses_nxshell_and_no_legacy_bananas(self):
         main = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')
         self.assertIn('dev.galaxynx.ui.NxShell', main)

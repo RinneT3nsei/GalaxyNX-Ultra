@@ -151,8 +151,14 @@ public final class NxDriversScreen extends FrameLayout {
         if (d.selected) {
             TextView act = NxComponents.statusPill(c, "АКТИВЕН", NxTheme.STATUS_OK);
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            alp.rightMargin = NxTheme.dp(c, 8);
+            alp.rightMargin = NxTheme.dp(c, 6);
             metaRow.addView(act, alp);
+        }
+        if (d.gpuCompat != null && !d.gpuCompat.isEmpty()) {
+            TextView gpuPill = NxComponents.statusPill(c, d.gpuCompat, NxTheme.ACCENT);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            glp.rightMargin = NxTheme.dp(c, 6);
+            metaRow.addView(gpuPill, glp);
         }
         String sub = d.system
                 ? "Системный Qualcomm (сток)"
@@ -165,6 +171,15 @@ public final class NxDriversScreen extends FrameLayout {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ml.topMargin = NxTheme.dp(c, 5);
         info.addView(metaRow, ml);
+
+        if (d.description != null && !d.description.isEmpty()) {
+            TextView desc = NxTheme.label(c, d.description, 11.5f, NxTheme.TEXT_MUTED, 400);
+            desc.setMaxLines(2);
+            desc.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams dslp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dslp.topMargin = NxTheme.dp(c, 4);
+            info.addView(desc, dslp);
+        }
 
         if (d.warning != null && !d.warning.isEmpty()) {
             TextView warn = NxTheme.label(c, "⚠ " + d.warning, 12f, NxTheme.STATUS_WARN, 600);

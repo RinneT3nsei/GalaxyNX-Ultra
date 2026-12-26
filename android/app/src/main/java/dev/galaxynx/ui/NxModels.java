@@ -110,17 +110,22 @@ public final class NxModels {
         public final String name;
         public final String version;
         public final String vendor;
+        public final String gpuCompat;   // e.g. "for Adreno 7xx"
+        public final String description;
         public final String warning;     // null if healthy
         public final boolean system;
         public final boolean selected;
         public final boolean recommended;
 
-        public DriverItem(String id, String name, String version, String vendor, String warning,
+        public DriverItem(String id, String name, String version, String vendor, String gpuCompat,
+                          String description, String warning,
                           boolean system, boolean selected, boolean recommended) {
             this.id = id;
             this.name = name;
             this.version = version;
             this.vendor = vendor;
+            this.gpuCompat = gpuCompat == null ? "" : gpuCompat;
+            this.description = description == null ? "" : description;
             this.warning = warning;
             this.system = system;
             this.selected = selected;

@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * family of its own beside files that name one is the general build. PanVK packages are labelled for Mali and Immortalis.
  * No Android classes, so it runs on the JVM.
  */
-final class DriverMatch {
+public final class DriverMatch {
     private DriverMatch() {}
 
     private static final Pattern FAMILY = Pattern.compile("(?i)(?<![0-9a-z])(?:adreno[ _-]?)?a?([678])xx(?![0-9a-z])");   // a8xx, 7XX, Adreno 8xx
@@ -24,7 +24,7 @@ final class DriverMatch {
     private static final Pattern NOTES = Pattern.compile("(?i)\\b(?:for|unified:?)\\s+((?:adreno\\s+)?a?[678]xx(?:\\s*(?:,|/|and|or)\\s*(?:adreno\\s+)?a?[678]xx)*)");
 
     /** The families a name says ("a8xx", "Adreno 750", "Gen8", "8gen3", "8 Elite"); empty when it names none. A version number alone ("v840") is no GPU */
-    static TreeSet<String> families(String name) {
+    public static TreeSet<String> families(String name) {
         TreeSet<String> out = new TreeSet<>();
         if (name == null) return out;
         String s = name.replaceAll("(?i)(?<![0-9a-z])v\\d[\\d.]*", " ").replaceAll("(?i)(?:driver|qualcomm)[ _-]?\\d[\\d.]*", " ");   // driver versions: v840, Qualcomm_840
@@ -38,7 +38,7 @@ final class DriverMatch {
     }
 
     /** The families a release's notes say it is for ("For a7xx", "Unified: A6XX, A7XX, A8XX"); a GPU only mentioned in passing is no claim */
-    static TreeSet<String> noted(String notes) {
+    public static TreeSet<String> noted(String notes) {
         TreeSet<String> out = new TreeSet<>();
         if (notes == null) return out;
         Matcher m = NOTES.matcher(notes);
@@ -47,7 +47,7 @@ final class DriverMatch {
     }
 
     /** One file's families: its own name, else (when no file of the release names one) the release's name, its notes, the repository's name */
-    static TreeSet<String> forFile(String file, List<String> releaseFiles, String release, String notes, String repo) {
+    public static TreeSet<String> forFile(String file, List<String> releaseFiles, String release, String notes, String repo) {
         TreeSet<String> own = families(file.replaceAll("(?i)\\.zip$", ""));
         if (!own.isEmpty()) return own;
         if ("Balemuni/Balemunis-Aurora".equals(repo)) return new TreeSet<>(List.of("7xx"));
@@ -59,14 +59,14 @@ final class DriverMatch {
     }
 
     /** This phone's GPU family (Adreno 7xx for S24 Ultra), or null if unknown */
-    static String family(String gpuName) {
+    public static String family(String gpuName) {
         if (gpuName == null) return null;
         Matcher m = Pattern.compile("(?i)adreno\\D*([678])\\d\\d").matcher(gpuName);
         return m.find() ? m.group(1) + "xx" : null;
     }
 
     /** The GPU family label shown under a download */
-    static String words(TreeSet<String> families) {
+    public static String words(TreeSet<String> families) {
         List<String> l = new java.util.ArrayList<>(families);
         if (l.isEmpty()) return "";
         if (l.size() == 1) return "Adreno " + l.get(0);
@@ -74,5 +74,5 @@ final class DriverMatch {
     }
 
     /** Whether a file claims families and this phone's is not one of them */
-    static boolean otherGpu(TreeSet<String> families, String phone) { return phone != null && !families.isEmpty() && !families.contains(phone.toLowerCase(Locale.ROOT)); }
+    public static boolean otherGpu(TreeSet<String> families, String phone) { return phone != null && !families.isEmpty() && !families.contains(phone.toLowerCase(Locale.ROOT)); }
 }
