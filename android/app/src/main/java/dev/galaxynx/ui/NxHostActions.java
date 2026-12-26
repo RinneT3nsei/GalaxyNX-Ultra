@@ -41,6 +41,7 @@ public interface NxHostActions {
     void pickGameUpscaler(NxModels.GameItem item, Runnable onChanged);
     void pickGameDrs(NxModels.GameItem item, Runnable onChanged);
     void pickGameCrt(NxModels.GameItem item, Runnable onChanged);
+    void pickGameDisplayMode(NxModels.GameItem item, Runnable onChanged);
     void pickGameLanguage(NxModels.GameItem item, Runnable onChanged);
     void openGameLsfg(NxModels.GameItem item, Runnable onChanged);
     void setGameBool(NxModels.GameItem item, String key, boolean val);
@@ -81,6 +82,7 @@ public interface NxHostActions {
     // System Settings
     NxModels.SystemSnapshot loadSystem();
     void pickDefaultResolution(Runnable onChanged);
+    void pickDefaultDisplayMode(Runnable onChanged);
     void pickDefaultConsoleMode(Runnable onChanged);
     void pickDefaultResScale(Runnable onChanged);
     void pickDefaultFpsCap(Runnable onChanged);

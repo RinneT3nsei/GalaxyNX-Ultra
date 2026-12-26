@@ -206,8 +206,8 @@ public final class NxGameHub extends FrameLayout {
         upsCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.SLIDERS, "CRT-фильтр", "Эффект ЭЛТ / сканлайны", cfg.crtLabel,
                 v -> host.pickGameCrt(game, this::refresh)));
         upsCard.addView(NxComponents.divider(c));
-        upsCard.addView(NxComponents.switchRow(c, NxIcons.Glyph.GRID, "Растянуть на весь экран", "Игнорировать пропорции 16:9", cfg.stretch,
-                on -> { host.setGameBool(game, "stretch", on); cfg.stretch = on; }));
+        upsCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Формат экрана", "Подстройка под экран S24 Ultra 19.5:9", cfg.aspectLabel,
+                v -> host.pickGameDisplayMode(game, this::refresh)));
         bodyHost.addView(upsCard);
 
         bodyHost.addView(NxComponents.sectionHeader(c, "Производительность S24 Ultra"));

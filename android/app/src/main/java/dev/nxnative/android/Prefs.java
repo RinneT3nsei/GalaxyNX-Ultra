@@ -105,8 +105,64 @@ final class Prefs {
     static void rotation(Context c, int r) { of(c).edit().putInt("rotation", r).remove("rotation_auto").commit(); }
     static boolean rotationAuto(Context c) { return rotation(c) == ROTATION_AUTO; }
     static final String[] DISPLAY_NAMES = {"Fit (keep aspect)", "Stretch to screen"};
+    /** Unified GalaxyNX Ultra screen fit modes (global default + per-game override). */
+    static final int DISPLAY_AUTO = 0, DISPLAY_FIT = 1, DISPLAY_SMART = 2, DISPLAY_ZOOM = 3, DISPLAY_STRETCH = 4;
+    static final String[] SCREEN_FIT_NAMES = {
+            "Авто (под экран S24 Ultra)",
+            "16:9 (с полосами)",
+            "Умный полный экран",
+            "Заполнить 1:1 (без искажений)",
+            "Растянуть (Stretch)"
+    };
+    static final String[] SCREEN_FIT_SHORT = {"Авто", "16:9", "Умный", "1:1", "Stretch"};
+    static int displayMode(Context c) {
+        int v = of(c).getInt("display_mode", DISPLAY_AUTO);
+        return v >= DISPLAY_AUTO && v <= DISPLAY_STRETCH ? v : DISPLAY_AUTO;
+    }
+    static void displayMode(Context c, int mode) {
+        of(c).edit().putInt("display_mode", mode).commit();
+    }
+    static boolean ownDisplayMode(Context c, String titleId) {
+        return of(c).contains(gameKey("display_mode", titleId)) || of(c).contains(gameKey("stretch", titleId));
+    }
+    static int displayMode(Context c, String titleId) {
+        SharedPreferences p = of(c);
+        String k = gameKey("display_mode", titleId);
+        if (p.contains(k)) {
+            int v = p.getInt(k, DISPLAY_AUTO);
+            return v >= DISPLAY_AUTO && v <= DISPLAY_STRETCH ? v : DISPLAY_AUTO;
+        }
+        String sk = gameKey("stretch", titleId);
+        if (p.contains(sk)) return p.getBoolean(sk, false) ? DISPLAY_STRETCH : DISPLAY_FIT;
+        return displayMode(c);
+    }
+    static void displayMode(Context c, String titleId, Integer mode) {
+        SharedPreferences.Editor e = of(c).edit();
+        String k = gameKey("display_mode", titleId);
+        if (mode == null) { e.remove(k); e.remove(gameKey("stretch", titleId)); }
+        else { e.putInt(k, mode); e.putBoolean(gameKey("stretch", titleId), mode == DISPLAY_STRETCH); }
+        e.commit();
+    }
+    static int stretchModeForDisplay(int mode) {
+        switch (mode) {
+            case DISPLAY_FIT:     return 0;
+            case DISPLAY_STRETCH: return 1;
+            case DISPLAY_ZOOM:    return 2;
+            case DISPLAY_SMART:
+            case DISPLAY_AUTO:
+            default:              return 3;
+        }
+    }
+    static int displayForStretchMode(int st) {
+        if (st == 0) return DISPLAY_FIT;
+        if (st == 1) return DISPLAY_STRETCH;
+        if (st == 2) return DISPLAY_ZOOM;
+        return DISPLAY_SMART;
+    }
     static boolean stretch(Context c, String titleId) { return of(c).getBoolean(gameKey("stretch", titleId), false); }
-    static void stretch(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("stretch", titleId), on).commit(); }
+    static void stretch(Context c, String titleId, boolean on) {
+        of(c).edit().putBoolean(gameKey("stretch", titleId), on).putInt(gameKey("display_mode", titleId), on ? DISPLAY_STRETCH : DISPLAY_FIT).commit();
+    }
     /** The in-game panel's Picture size (per game): the picture's share of its fitted or stretched size, PictureFit.SIZE_MIN..100 % (DM_VK_PICTURE_SIZE; 100, the default, is not passed) */
     static int pictureSize(Context c, String titleId) { return PictureFit.size(of(c).getInt(gameKey("picture_size", titleId), PictureFit.SIZE_MAX)); }
     static void pictureSize(Context c, String titleId, int pct) { of(c).edit().putInt(gameKey("picture_size", titleId), PictureFit.size(pct)).commit(); }
@@ -251,7 +307,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "console_mode", "res_scale", "lsfg"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
+    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "display_mode", "stretch", "cheats", "console_mode", "res_scale", "lsfg"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));

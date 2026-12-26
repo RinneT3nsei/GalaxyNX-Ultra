@@ -791,12 +791,25 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
         if (!padMap.isEmpty()) env.add("DM_PAD_MAP=" + padMap);
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(this, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 50 % unless the player chose; env.txt lines come later and win)
-        if (Prefs.stretch(this, id)) env.add("DM_VK_STRETCH=1");   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
-        String aspect = Prefs.aspect(this, id), variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
+        int displayMode = Prefs.displayMode(this, id);
+        String aspect = Prefs.aspect(this, id);
         // PEANUTS: aspect_plan rows (aspect_plan.h) are exact-build: pass them, and a shape, only for a main build they name
-        boolean aspectPlanOk = prof == null || prof.aspectPlanMatches(BuildCheck.builds(pack).get("main"));
+        String mainBuildId = BuildCheck.builds(pack).get("main");
+        boolean aspectPlanOk = prof == null || prof.aspectPlanMatches(mainBuildId);
+        boolean canNativeFill = aspectPlanOk && GameSettings.fillable(Profile.of(id), mainBuildId);
+        // GalaxyNX Ultra unified Screen Fit: Auto picks true native Ultrawide when the game supports it,
+        // else Smart Balanced Fill (DM_VK_STRETCH=3) for 19.5:9 S24 Ultra full-screen without cutting HUD.
+        if (displayMode == Prefs.DISPLAY_AUTO && aspect == null) {
+            if (canNativeFill) aspect = ScreenShape.CHOICE;
+            else env.add("DM_VK_STRETCH=3");
+        } else if (displayMode != Prefs.DISPLAY_AUTO) {
+            int sm = Prefs.stretchModeForDisplay(displayMode);
+            if (sm != 0) env.add("DM_VK_STRETCH=" + sm);
+            if (ScreenShape.CHOICE.equals(aspect)) aspect = null;
+        }
+        String variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
         if (prof != null && aspectPlanOk && !prof.aspectPlan.isEmpty()) env.add("DM_ASPECT_PLAN=" + prof.aspectPlan);
-        runFill = aspectPlanOk && variant == null && ScreenShape.CHOICE.equals(aspect) && GameSettings.fillable(Profile.of(id), BuildCheck.builds(pack).get("main"));   // PEANUTS: Display > Fill at this start
+        runFill = canNativeFill && variant == null && ScreenShape.CHOICE.equals(aspect);   // PEANUTS: Display > Fill at this start
         if (fpsVariantAtStart != null) {   // PEANUTS: the frame rate's variant (its code; its RomFS overlay goes in with the start's other overlays) wins over an aspect variant: one main a run
             env.add("DM_PATCH_VARIANT=" + fpsVariantAtStart);
             env.add("DM_PRESENT_INTERVAL=display");   // the variant is made for one frame a display tick (Animal Crossing: New Horizons' mod sets the swap interval to 1)
@@ -1159,14 +1172,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             pruneLaunchParams(getCacheDir(), oeParam);
             dev.peanuts.build.ShaderCapture.environment(this, env);   // PEANUTS: isolated silent capture, after user overrides
             for (String k : Readiness.unknownSwitches(user, KNOWN_SWITCHES)) unknownNotes.add(Readiness.unknownLine(k, switchFrom(k, files, id), KNOWN_SWITCHES));
-            boolean stretch = false;
+            int stretchMode = 0;
             String testCrash = null;
             int picSize = PictureFit.SIZE_MAX;
             float picAspect = 16f / 9f;
             String ctl = null;
             for (String kv : env) {   // the last line wins, as for the host
                 if (kv.startsWith("DM_OVERLAY=")) overlayEnv = !kv.substring(11).trim().equals("0");
-                if (kv.startsWith("DM_VK_STRETCH=")) stretch = envOn(kv.substring(14));
+                if (kv.startsWith("DM_VK_STRETCH=")) stretchMode = (int) Math.round(envNum(kv.substring(14)));
                 if (kv.startsWith("DM_VK_PICTURE_SIZE=")) picSize = PictureFit.size((int) envNum(kv.substring(19)));
                 if (kv.startsWith("DM_VK_PICTURE_ASPECT=")) {   // w:h, as the present reads it
                     String[] wh = kv.substring(21).trim().split(":");
@@ -1177,7 +1190,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             }
             runCtl = ctl == null || ctl.isEmpty() ? null : ctl;
             controls.setAspect(picAspect);
-            controls.setPicture(runStretch = stretch, runPictureSize = picSize);
+            runStretchMode = Math.max(0, Math.min(3, stretchMode));
+            controls.setPicture(runStretch = runStretchMode != 0, runPictureSize = picSize);
             String[] args = {"nxhost", packDir.getPath()};
             int r = Native.start(args, env.toArray(new String[0]), log.getPath(), files.getPath());
             if (r != 0) throw new IOException("the host did not start (" + r + (r == -1 ? ": a start was already tried in this process" : "") + ")");
@@ -1240,6 +1254,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static boolean hostRunning;
     /** The run's DM_VK_STRETCH (Game settings › Display, the in-game panel) and DM_VK_PICTURE_SIZE, as the host has them now, for a screen that attaches to the running game */
     private static boolean runStretch;
+    private static int runStretchMode;
     private static int runPictureSize = PictureFit.SIZE_MAX;
     /** The run's live control file (DM_CTL), null when an env line turned it off: the in-game panel's changes then apply at the next start */
     private static String runCtl;
@@ -1250,27 +1265,35 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     /** Whether the running game takes live switches (DM_CTL): the in-game panel says "applies at the next start" otherwise */
     boolean live() { return hostRunning && runCtl != null; }
     boolean runStretch() { return runStretch; }
+    int runStretchMode() { return runStretchMode; }
     private static boolean runFill;   // PEANUTS: this run started with Display > Fill (the screen's own shape asked of the game), for the in-game panel's restart line
     boolean runFill() { return runFill; }   // PEANUTS
     int runPictureSize() { return runPictureSize; }
 
     /**
-     * The in-game panel's Picture rows: Fit / Stretch and the picture size, kept for this game's next start and sent to the running game as live control lines
-     * (DM_CTL, read within 100 ms and applied at the next present: vka_present.c), while the touch mapping takes the same rectangle at once (PictureFit.rect).
-     * Without a live control file only the next start changes.
+     * The in-game panel's Picture rows: Fit / Smart Fill / Zoom 1:1 / Stretch and picture size, kept for this game's next start and sent to the running game
+     * live over DM_CTL (vka_present.c reads DM_VK_STRETCH 0..3).
      */
-    void picture(boolean stretch, int sizePct) {
+    void picture(boolean stretch, int sizePct) { pictureMode(stretch ? 1 : 0, sizePct); }
+
+    void pictureMode(int stretchMode, int sizePct) {
         String id = titleId();
+        int sm = Math.max(0, Math.min(3, stretchMode));
         int sz = PictureFit.size(sizePct);
-        Prefs.stretch(this, id, stretch);
+        Prefs.displayMode(this, id, Prefs.displayForStretchMode(sm));
         Prefs.pictureSize(this, id, sz);
         if (!live()) return;
         try (java.io.FileWriter w = new java.io.FileWriter(runCtl, true)) {
-            w.write("env DM_VK_STRETCH=" + (stretch ? 1 : 0) + "\nenv DM_VK_PICTURE_SIZE=" + sz + "\n");
+            w.write("env DM_VK_STRETCH=" + sm + "\nenv DM_VK_PICTURE_SIZE=" + sz + "\n");
         } catch (IOException e) { Native.note("[RED] picture: the setting could not be sent to the game (" + e.getMessage() + "); it applies at the next start"); return; }
-        if (stretch != runStretch || sz != runPictureSize) Native.note("picture: " + (stretch ? "stretched" : "fitted") + " at " + sz + " % (the in-game panel)");
-        runStretch = stretch; runPictureSize = sz;
-        controls.setPicture(stretch, sz);
+        if (sm != runStretchMode || sz != runPictureSize) {
+            String[] lbl = {"16:9", "stretched", "zoom 1:1", "smart fill"};
+            Native.note("picture: " + lbl[sm] + " at " + sz + " % (the in-game panel)");
+        }
+        runStretchMode = sm;
+        runStretch = sm != 0;
+        runPictureSize = sz;
+        controls.setPicture(runStretch, sz);
     }
 
     /**

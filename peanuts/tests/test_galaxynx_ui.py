@@ -106,6 +106,19 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('NxSwitch', comp)
         self.assertIn('navIconPills', shell)
 
+    def test_universal_screen_fit_modes(self):
+        fit_h = (REPO / 'dm/gfx/vk_android/vka_present_fit.h').read_text(encoding='utf-8')
+        self.assertIn('vka_fit_crop(', fit_h)
+        present_c = (REPO / 'dm/gfx/vk_android/vka_present.c').read_text(encoding='utf-8')
+        self.assertIn('vka_fit_crop(ew, eh, st_mode', present_c)
+        prefs = (LAUNCHER / 'Prefs.java').read_text(encoding='utf-8')
+        self.assertIn('DISPLAY_AUTO', prefs)
+        self.assertIn('DISPLAY_SMART', prefs)
+        self.assertIn('DISPLAY_ZOOM', prefs)
+        ga = (LAUNCHER / 'GameActivity.java').read_text(encoding='utf-8')
+        self.assertIn('pictureMode(', ga)
+        self.assertIn('DM_VK_STRETCH=3', ga)
+
     def test_main_activity_uses_nxshell_and_no_legacy_bananas(self):
         main = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')
         self.assertIn('dev.galaxynx.ui.NxShell', main)

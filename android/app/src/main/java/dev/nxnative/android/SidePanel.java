@@ -692,60 +692,70 @@ final class SidePanel extends FrameLayout {
                 : "Applies at the next start (the same setting as Game settings › Game resolution).");
     }
 
-    /** Picture: Fit / Stretch and the size (GameActivity.picture: live through DM_CTL, kept for this game), then the position on this screen (TouchControls) */
+    /** Picture: 16:9 / Smart Fill / Zoom 1:1 / Stretch (+ native Ultrawide Fill when supported) live via DM_CTL */
     private void picture() {
-        head("Picture");
+        head("Картинка и экран");
         GameActivity ga = act instanceof GameActivity ? (GameActivity) act : null;
         boolean live = ga != null && ga.live();
-        boolean st = live ? ga.runStretch() : Prefs.stretch(act, game());   // what the game shows now (an env.txt line may have set it), else what the next start uses
+        int curMode = live ? ga.runStretchMode() : Prefs.stretchModeForDisplay(Prefs.displayMode(act, game()));
         int sz = live ? ga.runPictureSize() : Prefs.pictureSize(act, game());
         RadioGroup fit = new RadioGroup(act);
-        fit.setOrientation(RadioGroup.HORIZONTAL);
-        String noFill = GameSettings.noFill(act, game());   // null for a game that can fill, else the line that says why Fill is not offered
-        boolean canFill = noFill == null;   // PEANUTS: Display > Fill for a game whose view follows the screen's shape (GameSettings.fillable)
-        boolean fillRun = ga != null && ga.runFill();   // PEANUTS: whether this run started with Fill
-        String[] names = canFill ? new String[] {"Fit", "Stretch", "Fill"} : new String[] {"Fit", "Stretch"};   // PEANUTS: Fill
+        fit.setOrientation(RadioGroup.VERTICAL);
+        String noFill = GameSettings.noFill(act, game());
+        boolean canFill = noFill == null;
+        boolean fillRun = ga != null && ga.runFill();
+        // Order: 0=16:9, 1=Умный полный экран (st=3), 2=Заполнить 1:1 (st=2), 3=Растянуть (st=1), [4=Нативный Ultrawide]
+        String[] names = canFill
+                ? new String[] {"16:9 (оригинал)", "Умный полный экран (реком.)", "Заполнить 1:1 (без искажений)", "Растянуть (Stretch)", "Нативный Ultrawide (после перезапуска)"}
+                : new String[] {"16:9 (оригинал)", "Умный полный экран (реком.)", "Заполнить 1:1 (без искажений)", "Растянуть (Stretch)"};
+        int[] stretchForIdx = {0, 3, 2, 1, 0};
         for (int i = 0; i < names.length; i++) { RadioButton b = new RadioButton(act); b.setId(ID_FIT + i); b.setText(names[i]); fit.addView(b); }
-        fit.check(ID_FIT + (canFill && GameSettings.filling(act, game()) ? 2 : st ? 1 : 0));   // PEANUTS: Fill
+        int checkedIdx = (canFill && GameSettings.filling(act, game())) ? 4
+                : curMode == 3 ? 1 : curMode == 2 ? 2 : curMode == 1 ? 3 : 0;
+        fit.check(ID_FIT + checkedIdx);
         box.addView(fit);
         TextView sl = new TextView(act);
         SeekBar ss = new SeekBar(act);
         ss.setMax(PictureFit.steps());
         ss.setProgress(PictureFit.stepOfSize(sz));
-        ss.setKeyProgressIncrement(1);   // the D-pad's left / right: 5 % a press
-        Runnable label = () -> sl.setText("Size " + PictureFit.sizeOfStep(ss.getProgress()) + " %" + (ss.getProgress() == PictureFit.steps() ? " (full)" : ""));
+        ss.setKeyProgressIncrement(1);
+        Runnable label = () -> sl.setText("Размер: " + PictureFit.sizeOfStep(ss.getProgress()) + " %" + (ss.getProgress() == PictureFit.steps() ? " (весь экран)" : ""));
         label.run();
-        Runnable send = () -> { if (ga != null) ga.picture(fit.getCheckedRadioButtonId() == ID_FIT + 1, PictureFit.sizeOfStep(ss.getProgress())); };
-        // PEANUTS begin: Fill is kept at once and applies at the next start (the game's own shape number is set before its code is sealed: aspect_plan.h);
-        // Fit and Stretch after Fill clear it. One line says when this run and the stored choice differ
+        Runnable send = () -> {
+            if (ga == null) return;
+            int idx = Math.max(0, Math.min(stretchForIdx.length - 1, fit.getCheckedRadioButtonId() - ID_FIT));
+            if (idx == 4) {
+                Prefs.displayMode(act, game(), Prefs.DISPLAY_AUTO);
+                ga.pictureMode(0, PictureFit.sizeOfStep(ss.getProgress()));
+            } else {
+                ga.pictureMode(stretchForIdx[idx], PictureFit.sizeOfStep(ss.getProgress()));
+            }
+        };
         TextView fillNow = new TextView(act);
         Runnable fillNote = () -> {
             boolean want = canFill && GameSettings.filling(act, game());
             fillNow.setVisibility(canFill && want != fillRun ? VISIBLE : GONE);
-            fillNow.setText(want ? "Restart the game to apply Fill." : "Restart the game to leave Fill.");
+            fillNow.setText(want ? "Перезапустите игру для нативного Ultrawide." : "Перезапустите игру, чтобы отключить нативный Ultrawide.");
         };
         fit.setOnCheckedChangeListener((g, id) -> {
             if (canFill) {
-                if (id == ID_FIT + 2) Prefs.aspect(act, game(), ScreenShape.CHOICE);
+                if (id == ID_FIT + 4) Prefs.aspect(act, game(), ScreenShape.CHOICE);
                 else if (GameSettings.filling(act, game())) Prefs.aspect(act, game(), null);
                 fillNote.run();
             }
             send.run();
         });
-        // PEANUTS end
         ss.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int v, boolean user) { label.run(); send.run(); }
             @Override public void onStartTrackingTouch(SeekBar b) {}
             @Override public void onStopTrackingTouch(SeekBar b) {}
         });
-        if (canFill) { box.addView(fillNow); fillNote.run(); }   // PEANUTS: Fill's restart line, under the three choices
-        else note(noFill);   // where Fill is not offered, one line under Fit and Stretch says so (#362)
+        if (canFill) { box.addView(fillNow); fillNote.run(); }
         box.addView(sl);
         box.addView(ss);
-        if (canFill) note("Fill makes the game draw for this screen's shape, so nothing is stretched and there are no bars: from the next start."
-                + (Profile.of(game()).aspectUntested ? " Untested on this game: it may look wrong or not start; pick Fit to go back." : ""));   // PEANUTS
-        note(dev.peanuts.smooth.DevView.panel(act, live ? "Fit keeps the game's shape, Stretch fills the screen; below 100 % the picture is smaller, with black around it. Applies now, kept for this game."
-                : "Applies at the next start (this run takes no live changes: DM_CTL is off)."));   // PEANUTS: Developer view off: player words (DevView.panel)
+        note(dev.peanuts.smooth.DevView.panel(act, live
+                ? "«Умный полный экран» заполняет дисплей S24 Ultra 19.5:9 без искажения HUD и сильного растяжения. Применяется мгновенно."
+                : "Применится при следующем запуске (DM_CTL выключен)."));   // PEANUTS
         rows.position(box);
     }
 

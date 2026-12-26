@@ -186,6 +186,7 @@ public final class NxModels {
         public String buildTag = "";
         public String activeDriver = "Системный";
         public String defaultResolution = "1080p";
+        public String defaultDisplayMode = "Авто";
         public String defaultConsoleMode = "По игре";
         public String defaultResScale = "1x";
         public String defaultFpsCap = "60 FPS";

@@ -127,7 +127,7 @@ class Hooks(unittest.TestCase):
 
     def test_the_two_panel_notes(self):
         side = read(UP / 'SidePanel.java')
-        self.assertEqual(side.count('dev.peanuts.smooth.DevView.panel(act, live ? "Fit keeps'), 1)
+        self.assertEqual(side.count('dev.peanuts.smooth.DevView.panel(act, live'), 1)
         self.assertEqual(side.count('note(dev.peanuts.smooth.DevView.panel(act, act instanceof GameActivity'), 1)
 
     def test_hidden_notices_still_go_to_the_log(self):

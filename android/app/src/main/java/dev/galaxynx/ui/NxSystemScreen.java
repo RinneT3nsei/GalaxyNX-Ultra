@@ -84,6 +84,9 @@ public final class NxSystemScreen extends FrameLayout {
         gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.SLIDERS, "Разрешение игр", "Окно рендера по умолчанию", s.defaultResolution,
                 v -> host.pickDefaultResolution(this::refresh)));
         gfx.addView(NxComponents.divider(c));
+        gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Формат экрана", "Авто: нативный Ultrawide или умный полный экран 19.5:9", s.defaultDisplayMode,
+                v -> host.pickDefaultDisplayMode(this::refresh)));
+        gfx.addView(NxComponents.divider(c));
         gfx.addView(NxComponents.actionRow(c, NxIcons.Glyph.CHIP, "Режим консоли", "Docked (1080p) или Handheld (720p)", s.defaultConsoleMode,
                 v -> host.pickDefaultConsoleMode(this::refresh)));
         gfx.addView(NxComponents.divider(c));

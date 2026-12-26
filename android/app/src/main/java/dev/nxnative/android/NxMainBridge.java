@@ -431,6 +431,8 @@ final class NxMainBridge implements NxHostActions {
         cfg.lsfgAvailable = BuildConfig.NX_LSFG;
         cfg.lsfgEnabled = Lsfg.on(a, id);
         cfg.crtLabel = CrtFilter.label(CrtFilter.mode(a, id));
+        int dm = Prefs.displayMode(a, id);
+        cfg.aspectLabel = Prefs.SCREEN_FIT_SHORT[dm] + (Prefs.ownDisplayMode(a, id) ? "" : " (авто)");
         cfg.languageLabel = GameLanguage.label(Prefs.ownGameLang(a, id), GameSettings.phoneTag());
 
         cfg.stretch = Prefs.stretch(a, id);
@@ -598,6 +600,19 @@ final class NxMainBridge implements NxHostActions {
         new dev.peanuts.ui.Sheet(a).setTitle("CRT-фильтр · " + item.name)
                 .setSingleChoiceItems(labels, checked, (d, w) -> {
                     CrtFilter.mode(a, item.titleId, w == 0 ? null : w - 1);
+                    d.dismiss();
+                    onChanged.run();
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    @Override public void pickGameDisplayMode(NxModels.GameItem item, Runnable onChanged) {
+        String[] labels = new String[Prefs.SCREEN_FIT_NAMES.length + 1];
+        labels[0] = "По умолчанию (" + Prefs.SCREEN_FIT_SHORT[Prefs.displayMode(a)] + ")";
+        System.arraycopy(Prefs.SCREEN_FIT_NAMES, 0, labels, 1, Prefs.SCREEN_FIT_NAMES.length);
+        int checked = Prefs.ownDisplayMode(a, item.titleId) ? Prefs.displayMode(a, item.titleId) + 1 : 0;
+        new dev.peanuts.ui.Sheet(a).setTitle("Формат экрана · " + item.name)
+                .setSingleChoiceItems(labels, checked, (d, w) -> {
+                    Prefs.displayMode(a, item.titleId, w == 0 ? null : w - 1);
                     d.dismiss();
                     onChanged.run();
                 }).setNegativeButton("Отмена", null).show();
@@ -886,6 +901,7 @@ final class NxMainBridge implements NxHostActions {
         s.buildTag = Prefs.buildTag(a);
         s.activeDriver = activeDriverShort();
         s.defaultResolution = Prefs.windowName(Prefs.window(a), true);
+        s.defaultDisplayMode = Prefs.SCREEN_FIT_SHORT[Prefs.displayMode(a)];
         s.defaultConsoleMode = ScreenMode.globalLabel(a);
         int q = ResScale.global(a);
         s.defaultResScale = (q / 4.0f == (int) (q / 4.0f) ? (q / 4) + "x" : (q / 4.0f) + "x");
@@ -929,6 +945,15 @@ final class NxMainBridge implements NxHostActions {
     }
 
     @Override public void pickDefaultResolution(Runnable onChanged) { a.pickDefaultResolutionDialog(onChanged); }
+
+    @Override public void pickDefaultDisplayMode(Runnable onChanged) {
+        new dev.peanuts.ui.Sheet(a).setTitle("Формат экрана по умолчанию")
+                .setSingleChoiceItems(Prefs.SCREEN_FIT_NAMES, Prefs.displayMode(a), (d, w) -> {
+                    Prefs.displayMode(a, w);
+                    d.dismiss();
+                    onChanged.run();
+                }).setNegativeButton("Отмена", null).show();
+    }
 
     @Override public void pickDefaultConsoleMode(Runnable onChanged) {
         new dev.peanuts.ui.Sheet(a).setTitle("Режим консоли по умолчанию")

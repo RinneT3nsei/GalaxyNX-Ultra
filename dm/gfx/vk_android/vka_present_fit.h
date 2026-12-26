@@ -6,6 +6,31 @@
 
 static inline int vka_fit_size(int pct) { return pct <= 0 || pct > 100 ? 100 : pct < 50 ? 50 : pct; }
 
+// GalaxyNX Ultra (S24 Ultra 19.5:9): proportional source cropping before filling the display.
+// mode 2 = Zoom-to-Fill (exact display aspect, 1:1 proportions, zero stretch).
+// mode 3 = Smart Balanced Fill (midpoint aspect: trims ~4.5% top/bottom so HUD bars stay visible while halving stretch).
+static inline void vka_fit_crop(int ew, int eh, int mode, int *cx, int *cy, int *cw, int *ch) {
+    if ((mode != 2 && mode != 3) || ew <= 0 || eh <= 0 || !cw || !ch || *cw <= 2 || *ch <= 2) return;
+    double ea = (double)ew / (double)eh;
+    double sa = (double)*cw / (double)*ch;
+    double diff = ea > sa ? ea - sa : sa - ea;
+    if (diff < 0.02) return;
+    double target = mode == 3 ? (sa + ea) * 0.5 : ea;
+    if (target > sa) {
+        int nh = (int)((double)*cw / target + 0.5);
+        if (nh >= 2 && nh < *ch) {
+            *cy += (*ch - nh) / 2;
+            *ch = nh;
+        }
+    } else if (target < sa) {
+        int nw = (int)((double)*ch * target + 0.5);
+        if (nw >= 2 && nw < *cw) {
+            *cx += (*cw - nw) / 2;
+            *cw = nw;
+        }
+    }
+}
+
 static inline void vka_fit_rect(int ew, int eh, int cw, int ch, int stretch, int size_pct, int place_x, int place_y, int r[4]) {
     if (cw <= 0) cw = 1;
     if (ch <= 0) ch = 1;
