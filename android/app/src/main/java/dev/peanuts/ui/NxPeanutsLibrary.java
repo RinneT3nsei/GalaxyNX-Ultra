@@ -255,9 +255,19 @@ public final class NxPeanutsLibrary {
         sb.append("k=").append(PeanutsPrefs.hasKeys(c)).append(';');
         sb.append("f=").append(PeanutsPrefs.hasFonts(c)).append(';');
         sb.append("u=").append(Upstream.games(c).size()).append(';');
-        appendDirsFingerprint(sb, "r", PeanutsPrefs.roots(c));
+        appendFilesFingerprint(sb, "r", PeanutsPrefs.roots(c));
         appendDirsFingerprint(sb, "b", PeanutsPrefs.buildDirs(c));
         return sb.toString();
+    }
+
+    private static void appendFilesFingerprint(StringBuilder sb, String tag, List<File> dirs) {
+        sb.append(tag).append('=');
+        if (dirs == null) return;
+        for (File d : dirs) {
+            if (d == null) continue;
+            String[] names = d.isDirectory() ? d.list() : null;
+            sb.append(d.getPath()).append(':').append(d.lastModified()).append(':').append(names == null ? -1 : names.length).append('|');
+        }
     }
 
     private static void appendDirsFingerprint(StringBuilder sb, String tag, List<String> dirs) {
