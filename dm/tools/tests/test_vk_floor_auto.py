@@ -32,6 +32,8 @@ int dm_fps_cap_get(void) { return g_lim; }
 int nxhost_fps_limit_get(void) { return g_lim; }
 static double g_gpu_ms = 10.0;
 double mtl_gpu_ms(uint64_t f) { (void)f; return g_gpu_ms; }
+static int g_thermal = 0;
+int vka_thermal_status_cached(void) { return g_thermal; }
 
 static double VKA_ENVF(const char *k, double d) {
     const char *e = getenv(k);
@@ -216,6 +218,20 @@ int main(int argc, char **argv) {
         assert(fl == 50);
         feed_frames(161, 230, 15.0, 2.0, 16.5, &fl);
         assert(fl == 100);
+    } else if (!strcmp(sc, "thermal_guard_releases_and_recovers")) {
+        // 19. GalaxyNX S24U thermal guard: releases 100% KGSL floor at thermal >= 2 and re-enables at <= 1.
+        g_thermal = 0;
+        feed_frames(1, 80, 18.5, 15.5, 18.5, &fl);
+        assert(fl == 100);
+        g_thermal = 2;
+        feed_frames(81, 100, 18.5, 15.5, 18.5, &fl);
+        assert(fl == 0);
+        g_thermal = 3;
+        feed_frames(101, 130, 20.0, 16.0, 20.0, &fl);
+        assert(fl == 0);
+        g_thermal = 1;
+        feed_frames(131, 170, 19.0, 15.5, 19.0, &fl);
+        assert(fl == 100);
     } else {
         return 2;
     }
@@ -242,6 +258,7 @@ int main(int argc, char **argv) {
             'medium_interval_pingpong_and_backoff_reset',
             'cap_change_60_30_60',
             'non_host_stepped_unchanged',
+            'thermal_guard_releases_and_recovers',
         ]
         with tempfile.TemporaryDirectory() as td:
             src, exe = Path(td) / 'floor_auto.c', Path(td) / 'floor_auto'

@@ -1259,7 +1259,7 @@ static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t
 static int g_kg_host;   // KGSL host DCVS: only "highest" (1) or default governor (0)   // PEANUTS: #506
 static int floor_auto(int top, uint64_t f) {
     double mtl_gpu_ms(uint64_t f);   // PEANUTS: GPU busy time for host-DCVS headroom check
-    int vka_thermal_status_cached(void);   // GalaxyNX S24U: thermal-aware KGSL floor guard
+    int vka_thermal_status_cached(void) __attribute__((weak));   // GalaxyNX S24U: thermal-aware KGSL floor guard
     static int cur = -1; static uint64_t last_f, changed_f;
     if (cur < 0 || cur > top) cur = top;
     if (f == last_f) return cur;
@@ -1269,7 +1269,7 @@ static int floor_auto(int top, uint64_t f) {
     // back to adaptive DCVS lets the GPU sustain 500-834 MHz smoothly without throttling. DM_VK_GPU_FLOOR_THERMAL=0 disables.
     if (!V.perf_hint && g_kg_host && VKA_ENV("DM_VK_GPU_FLOOR_THERMAL", 1)) {
         static int th_guard;
-        int th = vka_thermal_status_cached();
+        int th = &vka_thermal_status_cached ? vka_thermal_status_cached() : -1;
         if (th >= 2 && !th_guard) {
             th_guard = 1;
             VLOG("GPU clock floor: thermal %d -> releasing max-clock KGSL floor to adaptive DCVS (DM_VK_GPU_FLOOR_THERMAL=0 to disable)", th);
