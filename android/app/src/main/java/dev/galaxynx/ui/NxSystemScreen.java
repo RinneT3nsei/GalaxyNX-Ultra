@@ -73,6 +73,10 @@ public final class NxSystemScreen extends FrameLayout {
                 "Восстановить готовый пак до сборки игры", "Импорт",
                 v -> host.importPackZip(null, null, this::refresh)));
         files.addView(NxComponents.divider(c));
+        files.addView(NxComponents.actionRow(c, NxIcons.Glyph.ADD, "Умная установка мода / озвучки",
+                "Сам определит игру и даст выбрать варианты (nx2-flow, .pak/.bk2, .zip)", "Выбрать",
+                v -> host.openSmartModWizard()));
+        files.addView(NxComponents.divider(c));
         files.addView(NxComponents.actionRow(c, NxIcons.Glyph.LOG, "Анализ дампа игры (Survey)",
                 "Снять Title ID, Build ID, NPDM и RomFS для профиля (Switch 1 / 2)", "Анализ",
                 v -> host.openDumpSurvey()));

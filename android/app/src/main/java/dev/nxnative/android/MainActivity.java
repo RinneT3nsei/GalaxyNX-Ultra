@@ -44,7 +44,7 @@ import java.util.Locale;
  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
  */
 public final class MainActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_SURVEY_FILE = 171, PICK_SURVEY_DIR = 172;
+    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_SURVEY_FILE = 171, PICK_SURVEY_DIR = 172, PICK_SMART_MOD_DIR = 173, PICK_SMART_MOD_ZIP = 174;
     static final int PICK_DRIVER_CODE = PICK_DRIVER;
 
     private final List<Game> games = new ArrayList<>();
@@ -644,6 +644,18 @@ public final class MainActivity extends Activity {
      * The system file picker for a .nup; its document is turned into its /storage path (PathUtil.documentToPath), as a picked folder is. A document without such a path
      * (Recent, Downloads) is used where it is (PickedNup), so the picker asks for a lasting read permission too
      */
+    void openSmartModWizard() {
+        SmartModWizard.open(this, PICK_SMART_MOD_DIR, PICK_SMART_MOD_ZIP);
+    }
+
+    private File resolveLocalFile(Uri u) {
+        String p = PathUtil.documentToPath(u);
+        if (p != null) return new File(p);
+        String lp = dev.peanuts.mods.ModImportUi.localPath(this, u);
+        if (lp != null) return new File(lp);
+        return null;
+    }
+
     void openDumpSurvey() {
         if (!Environment.isExternalStorageManager()) {
             new dev.peanuts.ui.Sheet(this)
@@ -700,11 +712,28 @@ public final class MainActivity extends Activity {
         if (CheatsUi.documentResult(this, request, data.getData())) { refresh(); return; }
         if (request == PICK_NUP_HERE) { nupHere(data.getData()); return; }
         if (request == PICK_SURVEY_FILE) {
-            String p = PathUtil.documentToPath(data.getData());
-            if (p == null) { error("Этот файл недоступен по прямому пути (/storage): переместите его во внутреннюю память."); return; }
-            DumpSurvey.run(this, List.of(new File(p)), null, null);
+            Uri u = data.getData();
+            File f = resolveLocalFile(u);
+            if (f != null) {
+                DumpSurvey.run(this, List.of(f), null, null);
+                return;
+            }
+            // Fallback for .nup picked via Downloads / Recent / SAF provider (PickedNup)
+            new Thread(() -> {
+                try {
+                    File pf = PickedNup.picked(this, u);
+                    runOnUiThread(() -> {
+                        if (!isFinishing()) DumpSurvey.run(this, List.of(pf), null, null);
+                    });
+                } catch (Throwable t) {
+                    runOnUiThread(() -> {
+                        if (!isFinishing()) error("Этот файл недоступен напрямую (" + t.getMessage() + "): выберите его через «Внутренняя память» (/storage).");
+                    });
+                }
+            }, "galaxynx-survey-resolve").start();
             return;
         }
+        if (request == PICK_SMART_MOD_ZIP) { SmartModWizard.onZipPicked(this, data.getData()); return; }
         if (request == PICK_NUP) {
             String p = PathUtil.documentToPath(data.getData());
             if (p == null) { nupHere(data.getData()); return; }
@@ -723,6 +752,7 @@ public final class MainActivity extends Activity {
         if (Folders.activityResult(this, request, dir)) { refresh(); return; }
         if (PackUi.activityResult(this, request, dir)) { refresh(); return; }
         if (request == PICK_SURVEY_DIR) { DumpSurvey.run(this, List.of(dir), null, null); return; }
+        if (request == PICK_SMART_MOD_DIR) { SmartModWizard.onFolderPicked(this, data.getData()); return; }
         if (request == PICK_GAME) gamePicked(dir);
         else if (request == PICK_PACK && pendingGame != null) { pendingPackPick = dir; addWithPack(pendingGame, pendingId, dir); }
     }

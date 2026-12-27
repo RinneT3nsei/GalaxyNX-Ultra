@@ -376,6 +376,11 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('analyzeLatest(', doctor_j)
         self.assertIn('compareDrivers(', doctor_j)
         self.assertIn('showDriverPassport(', doctor_j)
+        self.assertIn('STATS_CACHE', doctor_j)
+        self.assertIn('pickAnotherLog(', doctor_j)
+        self.assertNotIn('try { return parseLog(logs[0]); }', doctor_j)
+        log_prov = (LAUNCHER / 'LogProvider.java').read_text(encoding='utf-8')
+        self.assertIn('pruneReports(', log_prov)
         drv_scr = (NX_UI / 'NxDriversScreen.java').read_text(encoding='utf-8')
         self.assertIn('host.openDriverComparison(', drv_scr)
         self.assertIn('host.openDriverPassport()', drv_scr)
@@ -384,6 +389,14 @@ class GalaxyNxUiTest(unittest.TestCase):
         mod_imp = (APP / 'main/java/dev/peanuts/mods/ModImporter.java').read_text(encoding='utf-8')
         self.assertIn('detectNx2Flow(', mod_imp)
         self.assertIn('isUnrealRomfsRoot(', mod_imp)
+        self.assertIn('discoverCandidates(', mod_imp)
+        self.assertIn('findConflictingMods(', mod_imp)
+        self.assertIn('importLooseUnreal(', mod_imp)
+        smart_wiz = (LAUNCHER / 'SmartModWizard.java').read_text(encoding='utf-8')
+        self.assertIn('detectTitleIds(', smart_wiz)
+        self.assertIn('detectUnrealProjects(', smart_wiz)
+        self.assertIn('host.openSmartModWizard()', sys_scr)
+        self.assertIn('resolveLocalFile(', main_j)
 
 
 if __name__ == '__main__':

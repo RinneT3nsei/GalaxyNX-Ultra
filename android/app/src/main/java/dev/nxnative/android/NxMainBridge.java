@@ -1180,6 +1180,7 @@ final class NxMainBridge implements NxHostActions {
     @Override public void pickProdKeys() { dev.peanuts.ui.LibrarySettings.pickKeys(a); }
     @Override public void pickFirmwareFolder() { dev.peanuts.ui.LibrarySettings.pickFirmwareSource(a); }
     @Override public void openDumpSurvey() { a.openDumpSurvey(); }
+    @Override public void openSmartModWizard() { a.openSmartModWizard(); }
     @Override public void shareNewestLog() { dev.peanuts.ui.BuildLogUi.shareLog(a, a::shareNewestRunLog); }
     @Override public void checkUpdates() { Updater.checkNow(a); }
     @Override public void openWiki() { a.openLink(MainActivity.WIKI_URL); }

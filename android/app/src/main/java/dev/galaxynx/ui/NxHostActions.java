@@ -109,6 +109,7 @@ public interface NxHostActions {
     void pickProdKeys();
     void pickFirmwareFolder();
     void openDumpSurvey();
+    void openSmartModWizard();
     void shareNewestLog();
     void checkUpdates();
     void openWiki();

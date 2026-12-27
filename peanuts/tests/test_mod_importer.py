@@ -169,6 +169,27 @@ public final class ModImporterTest {
             for (ModStore.Mod m : ModStore.contributing(ModStore.list(new File(args[1]), args[2]), false)) System.out.println(m.dir.getName());
             return;
         }
+        if (args[0].equals("--discover")) {
+            String tid = args.length > 2 ? args[2] : null;
+            for (ModImporter.Candidate c : ModImporter.discoverCandidates(new File(args[1]), tid)) {
+                System.out.println(c.name + "|" + c.kindLabel + "|" + c.rawUnrealLoose + "|" + (c.detectedTitleId == null ? "" : c.detectedTitleId) + "|" + (c.unrealProject == null ? "" : c.unrealProject));
+            }
+            return;
+        }
+        if (args[0].equals("--detect")) {
+            System.out.println("ids=" + String.join(",", ModImporter.detectTitleIds(new File(args[1]))));
+            System.out.println("projs=" + String.join(",", ModImporter.detectUnrealProjects(new File(args[1]))));
+            return;
+        }
+        if (args[0].equals("--loose")) {
+            ModImporter.Result r = ModImporter.importLooseUnreal(new File(args[1]), new File(args[2]), args[3], args[4], args[5], null);
+            System.out.println(r.ok ? "ok: " + r.modName + " " + r.kind : "error: " + r.error);
+            return;
+        }
+        if (args[0].equals("--conflicts")) {
+            System.out.println(String.join(",", ModImporter.findConflictingMods(new File(args[1]), args[2], args[3])));
+            return;
+        }
         File staging = new File(args[0]);
         File modsRoot = new File(args[1]);
         String titleId = args[2];
@@ -664,6 +685,46 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
         m = self.mod_dir('RusVoiceMale')
         self.assertTrue((m / 'romfs/Phoenix/Content/Paks/RusVoiceMale_P.pak').is_file())
         self.assertTrue((m / 'romfs/Phoenix/Content/Movies/Intro_RU.bk2').is_file())
+
+    def test_discover_multi_voiceover_pack_and_detect_project(self):
+        self.write('MaleVoice/Phoenix/Content/Paks/voice_P.pak', b'male')
+        self.write('FemaleVoice/Phoenix/Content/Paks/voice_P.pak', b'female')
+        r = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest',
+                            '--discover', str(self.staging)], check=True, capture_output=True, text=True)
+        lines = [l for l in r.stdout.strip().splitlines() if l]
+        self.assertEqual(len(lines), 2)
+        self.assertIn('FemaleVoice|Unreal RomFS|false||Phoenix', lines)
+        self.assertIn('MaleVoice|Unreal RomFS|false||Phoenix', lines)
+
+        d = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest',
+                            '--detect', str(self.staging)], check=True, capture_output=True, text=True)
+        self.assertIn('projs=Phoenix', d.stdout)
+
+    def test_loose_unreal_import_and_conflict_detection(self):
+        male_dir = self.staging / 'MaleLoose'
+        female_dir = self.staging / 'FemaleLoose'
+        male_dir.mkdir()
+        female_dir.mkdir()
+        (male_dir / 'rus_voice_P.pak').write_bytes(b'male-pak')
+        (male_dir / 'intro.bk2').write_bytes(b'male-bk2')
+        (female_dir / 'rus_voice_P.pak').write_bytes(b'female-pak')
+
+        r1 = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest',
+                             '--loose', str(male_dir), str(self.mods_root), self.title, 'MaleVoice', 'Phoenix'],
+                            check=True, capture_output=True, text=True)
+        self.assertEqual(r1.stdout.strip(), 'ok: MaleVoice files')
+        self.assertTrue((self.mod_dir('MaleVoice') / 'romfs/Phoenix/Content/Paks/rus_voice_P.pak').is_file())
+        self.assertTrue((self.mod_dir('MaleVoice') / 'romfs/Phoenix/Content/Movies/intro.bk2').is_file())
+
+        r2 = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest',
+                             '--loose', str(female_dir), str(self.mods_root), self.title, 'FemaleVoice', 'Phoenix'],
+                            check=True, capture_output=True, text=True)
+        self.assertEqual(r2.stdout.strip(), 'ok: FemaleVoice files')
+
+        c = subprocess.run(['java', '-cp', str(self.classes), 'dev.peanuts.mods.ModImporterTest',
+                            '--conflicts', str(self.mods_root), self.title, 'FemaleVoice'],
+                           check=True, capture_output=True, text=True)
+        self.assertEqual(c.stdout.strip(), 'MaleVoice')
 
 
 

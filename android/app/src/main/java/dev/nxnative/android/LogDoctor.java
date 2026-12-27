@@ -40,6 +40,9 @@ import java.util.regex.Pattern;
  */
 final class LogDoctor {
     private static final Handler UI = new Handler(Looper.getMainLooper());
+    private static final Map<String, Stats> STATS_CACHE = new LinkedHashMap<String, Stats>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Stats> eldest) { return size() > 32; }
+    };
 
     private static final Pattern P_GAME_HEADER = Pattern.compile("host libnxhost\\.so;\\s*(.+?)\\s+([0-9A-Fa-f]{16})\\s+version\\s+(\\d+)");
     private static final Pattern P_FPS_LINE = Pattern.compile("\\[vk\\]\\s+fps:\\s+([0-9.]+)\\s+game frames");
@@ -150,6 +153,10 @@ final class LogDoctor {
                     .show();
             return;
         }
+        analyzeFile(a, log, titleIdOrNull);
+    }
+
+    private static void analyzeFile(Activity a, File log, String titleIdOrNull) {
         AlertDialog progress = new dev.peanuts.ui.Sheet(a)
                 .setTitle("LogDoctor")
                 .setMessage("Анализ " + log.getName() + "…")
@@ -162,12 +169,14 @@ final class LogDoctor {
             File digestFile = null;
             String report = "";
             try {
-                st = parseLog(log);
-                report = formatSingleReport(st);
+                st = parseLogCached(log);
+                String exitNote = st.maxFrame == 0 ? readLastExitSummary(a) : "";
+                report = formatSingleReport(st, exitNote);
                 String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
                 String idTag = st.titleId.isEmpty() ? "session" : st.titleId;
                 digestFile = new File(LogProvider.dir(a), "doctor-" + idTag + "-" + ts + LogProvider.DIGEST);
                 Files.write(digestFile.toPath(), report.getBytes(StandardCharsets.UTF_8));
+                LogProvider.pruneReports(a, 25);
             } catch (Throwable t) {
                 err = t.getMessage() == null ? t.toString() : t.getMessage();
             }
@@ -188,7 +197,7 @@ final class LogDoctor {
                 dev.peanuts.ui.Sheet dlg = new dev.peanuts.ui.Sheet(a)
                         .setTitle("Диагностика запуска (LogDoctor)")
                         .setMessage(finalReport)
-                        .setNegativeButton("Закрыть", null)
+                        .setNegativeButton("Другой лог…", (d, w) -> pickAnotherLog(a, titleIdOrNull))
                         .setNeutralButton("Скопировать", (d, w) -> copyText(a, "GalaxyNX LogDoctor", finalReport));
                 if (saved != null && saved.isFile()) {
                     dlg.setPositiveButton("Поделиться сводкой", (d, w) -> shareDigest(a, saved));
@@ -196,6 +205,42 @@ final class LogDoctor {
                 dlg.show();
             });
         }, "galaxynx-log-doctor").start();
+    }
+
+    private static void pickAnotherLog(Activity a, String titleIdOrNull) {
+        File[] raw = LogProvider.dir(a).listFiles((d, n) -> n.endsWith(".log")
+                && (titleIdOrNull == null || n.startsWith(titleIdOrNull + "-")));
+        if (raw == null || raw.length == 0) {
+            Toast.makeText(a, "Других логов нет", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Arrays.sort(raw, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+        int n = Math.min(raw.length, 10);
+        File[] list = Arrays.copyOf(raw, n);
+        String[] labels = new String[n];
+        SimpleDateFormat fmt = new SimpleDateFormat("dd.MM HH:mm", Locale.ROOT);
+        for (int i = 0; i < n; i++) {
+            File f = list[i];
+            String mb = String.format(Locale.ROOT, "%.1f МБ", Math.max(0.1, f.length() / 1e6));
+            labels[i] = fmt.format(new Date(f.lastModified())) + " · " + f.getName() + " (" + mb + ")";
+        }
+        new dev.peanuts.ui.Sheet(a)
+                .setTitle("Выберите лог запуска")
+                .setItems(labels, (d, which) -> analyzeFile(a, list[which], titleIdOrNull))
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private static String readLastExitSummary(Context c) {
+        try {
+            File rec = ExitWatch.record(c);
+            if (rec == null || !rec.isFile()) return "";
+            String raw = new String(Files.readAllBytes(rec.toPath()), StandardCharsets.UTF_8).trim();
+            if (raw.isEmpty()) return "";
+            return raw.replace('\n', ' ');
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     static void compareDrivers(Activity a, String titleIdOrNull) {
@@ -225,7 +270,7 @@ final class LogDoctor {
             int analyzed = 0;
             for (File f : files) {
                 try {
-                    Stats s = parseLog(f);
+                    Stats s = parseLogCached(f);
                     if (s.fpsSamples.isEmpty() && s.maxFrame == 0) continue;
                     analyzed++;
                     String gName = s.gameName.isEmpty() ? (s.titleId.isEmpty() ? f.getName() : s.titleId) : s.gameName;
@@ -267,15 +312,28 @@ final class LogDoctor {
                 }
             }
             final String text = out.toString().trim();
+            File saved = null;
+            if (!ranked.isEmpty()) {
+                try {
+                    String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+                    saved = new File(LogProvider.dir(a), "driver-compare-" + ts + LogProvider.DIGEST);
+                    Files.write(saved.toPath(), text.getBytes(StandardCharsets.UTF_8));
+                    LogProvider.pruneReports(a, 25);
+                } catch (Throwable ignored) {}
+            }
+            final File savedFile = saved;
             UI.post(() -> {
                 try { progress.dismiss(); } catch (Throwable ignored) {}
                 if (a.isFinishing() || a.isDestroyed()) return;
-                new dev.peanuts.ui.Sheet(a)
+                dev.peanuts.ui.Sheet dlg = new dev.peanuts.ui.Sheet(a)
                         .setTitle("Сравнение драйверов по логам")
                         .setMessage(text)
-                        .setPositiveButton("Закрыть", null)
-                        .setNeutralButton("Скопировать", (d, w) -> copyText(a, "GalaxyNX Drivers", text))
-                        .show();
+                        .setNegativeButton("Закрыть", null)
+                        .setNeutralButton("Скопировать", (d, w) -> copyText(a, "GalaxyNX Drivers", text));
+                if (savedFile != null && savedFile.isFile()) {
+                    dlg.setPositiveButton("Поделиться", (d, w) -> shareDigest(a, savedFile));
+                }
+                dlg.show();
             });
         }, "galaxynx-driver-cmp").start();
     }
@@ -351,22 +409,38 @@ final class LogDoctor {
         Arrays.sort(logs, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
         int checked = 0;
         for (File f : logs) {
-            if (++checked > 12) break;
+            if (++checked > 15) break;
             try {
-                Stats s = parseLog(f);
+                Stats s = parseLogCached(f);
+                String dl = s.driver.toLowerCase(Locale.ROOT);
+                String sl = s.settingsLine.toLowerCase(Locale.ROOT);
                 if (driverFolderOrNull == null) {
-                    if (s.driver.toLowerCase(Locale.ROOT).contains("stock")
-                            || s.driver.toLowerCase(Locale.ROOT).contains("qualcomm")
-                            || s.driver.toLowerCase(Locale.ROOT).contains("system")) {
+                    if (dl.contains("stock") || dl.contains("qualcomm") || dl.contains("system")
+                            || sl.contains("gpu driver system")) {
                         return s;
                     }
-                } else if (s.driver.toLowerCase(Locale.ROOT).contains(driverFolderOrNull.toLowerCase(Locale.ROOT))
-                        || s.settingsLine.toLowerCase(Locale.ROOT).contains(driverFolderOrNull.toLowerCase(Locale.ROOT))) {
-                    return s;
+                } else {
+                    String want = driverFolderOrNull.toLowerCase(Locale.ROOT);
+                    if (dl.contains(want) || sl.contains(want)) {
+                        return s;
+                    }
                 }
             } catch (Throwable ignored) {}
         }
-        try { return parseLog(logs[0]); } catch (Throwable ignored) { return null; }
+        return null;   // Never misreport another driver's Vulkan passport as the active driver's
+    }
+
+    static Stats parseLogCached(File log) throws IOException {
+        String key = log.getAbsolutePath() + "|" + log.length() + "|" + log.lastModified();
+        synchronized (STATS_CACHE) {
+            Stats cached = STATS_CACHE.get(key);
+            if (cached != null) return cached;
+        }
+        Stats fresh = parseLog(log);
+        synchronized (STATS_CACHE) {
+            STATS_CACHE.put(key, fresh);
+        }
+        return fresh;
     }
 
     static Stats parseLog(File log) throws IOException {
@@ -383,7 +457,12 @@ final class LogDoctor {
                 new InputStreamReader(new FileInputStream(log), StandardCharsets.UTF_8), 65536)) {
             String line;
             while ((line = br.readLine()) != null) {
-                if (line.contains("host libnxhost.so;")) {
+                if (line.length() < 10) continue;
+                // Fast pre-filter skips >80% of noisy guest log lines without invoking regex engines
+                boolean isNx = line.startsWith("[nxlaunch]");
+                boolean isDm = !isNx && line.startsWith("[dm]");
+                if (!isNx && !isDm && !line.contains("[RED]") && !line.contains("VK_ERROR_DEVICE_LOST")) continue;
+                if (isNx && line.contains("host libnxhost.so;")) {
                     Matcher m = P_GAME_HEADER.matcher(line);
                     if (m.find()) {
                         s.gameName = m.group(1).trim();
@@ -542,7 +621,7 @@ final class LogDoctor {
         if (s.topStalls.size() > 5) s.topStalls.remove(s.topStalls.size() - 1);
     }
 
-    private static String formatSingleReport(Stats s) {
+    private static String formatSingleReport(Stats s, String exitNote) {
         StringBuilder r = new StringBuilder();
         String title = s.gameName.isEmpty() ? (s.titleId.isEmpty() ? s.file.getName() : s.titleId) : s.gameName;
         r.append("Игра: ").append(title);
@@ -552,6 +631,9 @@ final class LogDoctor {
         r.append("Длительность: ").append(formatSec(s.durationSec))
                 .append(" · Кадров: ").append(s.maxFrame)
                 .append(" · LSFG: ").append(s.lsfg).append('\n');
+        if (s.maxFrame == 0 && exitNote != null && !exitNote.isEmpty()) {
+            r.append("Завершение до 1-го кадра: ").append(exitNote).append('\n');
+        }
 
         if (!s.fpsSamples.isEmpty()) {
             r.append(String.format(Locale.ROOT, "\nПроизводительность:\n• Средний FPS: %.1f (просадки 5%%: %.1f)\n",

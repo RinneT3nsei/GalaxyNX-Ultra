@@ -40,6 +40,17 @@ public final class LogProvider extends ContentProvider {
 
     static Uri uri(File log) { return Uri.parse("content://" + AUTHORITY + "/" + Uri.encode(log.getName())); }
 
+    /** Keeps at most {@code keepMax} newest generated reports (.survey.txt and .digest.txt) so logs/ never bloats. */
+    static void pruneReports(Context c, int keepMax) {
+        if (c == null || keepMax <= 0) return;
+        File[] list = dir(c).listFiles((d, n) -> n.endsWith(SURVEY) || n.endsWith(DIGEST));
+        if (list == null || list.length <= keepMax) return;
+        Arrays.sort(list, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (int i = keepMax; i < list.length; i++) {
+            try { list[i].delete(); } catch (Throwable ignored) {}
+        }
+    }
+
     private File file(Uri uri) throws FileNotFoundException {
         String n = uri.getLastPathSegment();
         if (n == null || n.contains("/") || !(n.endsWith(".log") || n.endsWith(DIGEST) || n.endsWith(SURVEY))) throw new FileNotFoundException(String.valueOf(uri));

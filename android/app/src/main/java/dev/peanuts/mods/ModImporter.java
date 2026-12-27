@@ -605,13 +605,355 @@ public final class ModImporter {
         }
     }
 
-    private static long estimateSize(File f) {
-        if (!f.exists()) return 0;
+    public static long estimateSize(File f) {
+        if (f == null || !f.exists()) return 0;
         if (f.isFile()) return f.length();
         long total = 0;
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) total += estimateSize(k);
         return total;
+    }
+
+    /** One installable mod or variant discovered inside a picked folder or extracted archive */
+    public static final class Candidate {
+        public final File sourceDir;
+        public final String name;
+        public final String detectedTitleId;   // 16 uppercase hex or null
+        public final String unrealProject;     // e.g. "Phoenix", or null
+        public final String kindLabel;         // "RomFS", "Code + RomFS", "Cheats", "Unreal .pak/.bk2"
+        public final long sizeBytes;
+        public final boolean rawUnrealLoose;   // loose .pak/.bk2 files with no Content/Paks wrapper
+
+        Candidate(File sourceDir, String name, String detectedTitleId, String unrealProject, String kindLabel, long sizeBytes, boolean rawUnrealLoose) {
+            this.sourceDir = sourceDir;
+            this.name = name;
+            this.detectedTitleId = detectedTitleId;
+            this.unrealProject = unrealProject;
+            this.kindLabel = kindLabel;
+            this.sizeBytes = sizeBytes;
+            this.rawUnrealLoose = rawUnrealLoose;
+        }
+    }
+
+    /** Discovers all installable mods / variants inside a folder or extracted archive (e.g. Male vs Female voiceover packs, multi-mod nx2-flow or Ryujinx bundles). */
+    public static List<Candidate> discoverCandidates(File staging, String titleIdFilter) {
+        List<Candidate> out = new ArrayList<>();
+        if (staging == null || !staging.isDirectory()) return out;
+        discoverInto(staging, titleIdFilter, out, 0);
+        out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        return out;
+    }
+
+    private static void discoverInto(File dir, String titleIdFilter, List<Candidate> out, int depth) {
+        if (depth > 4 || dir == null || !dir.isDirectory()) return;
+        String dn = dir.getName();
+        if (depth > 0 && (dn.startsWith(".") || dn.equalsIgnoreCase("__MACOSX"))) return;
+
+        // Multi-mod containers: Ryujinx mods/contents/<TID>/<mod1>,<mod2> or nx2-flow/mods/<TID>/<mod1>,<mod2>
+        File ryu = new File(new File(dir, "mods"), "contents");
+        if (ryu.isDirectory() && collectTitledSubmods(ryu, titleIdFilter, out)) return;
+        File nx2Mods = new File(new File(dir, "nx2-flow"), "mods");
+        if (nx2Mods.isDirectory() && collectTitledSubmods(nx2Mods, titleIdFilter, out)) return;
+
+        // Single concrete mod at this directory?
+        Candidate single = inspectSingleCandidate(dir, titleIdFilter);
+        if (single != null) {
+            out.add(single);
+            return;
+        }
+
+        // Otherwise descend into child folders (multi-mod pack such as MaleVoice/ + FemaleVoice/)
+        File[] kids = dir.listFiles(File::isDirectory);
+        int before = out.size();
+        if (kids != null) {
+            java.util.Arrays.sort(kids, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+            for (File k : kids) {
+                String kn = k.getName();
+                if (kn.startsWith(".") || kn.equalsIgnoreCase("__MACOSX")) continue;
+                discoverInto(k, titleIdFilter, out, depth + 1);
+            }
+        }
+        // If no child folders contained mods, check whether this directory directly holds loose .pak/.utoc/.ucas/.bk2 files
+        if (out.size() == before && hasDirectUnrealLooseAssets(dir)) {
+            out.add(new Candidate(dir, dir.getName(), null, null, "Unreal .pak/.bk2", estimateSize(dir), true));
+        }
+    }
+
+    private static boolean collectTitledSubmods(File container, String titleIdFilter, List<Candidate> out) {
+        File[] tids = container.listFiles(File::isDirectory);
+        if (tids == null || tids.length == 0) return false;
+        boolean any = false;
+        for (File t : tids) {
+            String tid = t.getName();
+            if (!tid.matches("[0-9A-Fa-f]{16}")) continue;
+            if (titleIdFilter != null && !titleIdFilter.isEmpty() && !tid.equalsIgnoreCase(titleIdFilter)) continue;
+            File r = new File(t, "romfs"), e = new File(t, "exefs"), ch = new File(t, "cheats");
+            if (r.isDirectory() || (e.isDirectory() && hasFiles(e)) || (ch.isDirectory() && hasFiles(ch)) || isUnrealRomfsRoot(t)) {
+                out.add(new Candidate(t, t.getName(), tid.toUpperCase(Locale.ROOT), firstUnrealProject(t),
+                        describeKind(r, e, ch, new File(t, "exefs_patches")), estimateSize(t), false));
+                any = true;
+                continue;
+            }
+            File[] subs = t.listFiles(File::isDirectory);
+            if (subs != null) {
+                java.util.Arrays.sort(subs, (a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                for (File sub : subs) {
+                    if (sub.getName().startsWith(".") || sub.getName().equalsIgnoreCase("__MACOSX")) continue;
+                    File sr = new File(sub, "romfs"), se = new File(sub, "exefs"), sch = new File(sub, "cheats");
+                    if (sr.isDirectory() || (se.isDirectory() && hasFiles(se)) || (sch.isDirectory() && hasFiles(sch))
+                            || hasIps(new File(sub, "exefs_patches")) || isUnrealRomfsRoot(sub)) {
+                        out.add(new Candidate(sub, sub.getName(), tid.toUpperCase(Locale.ROOT), firstUnrealProject(sub),
+                                describeKind(sr, se, sch, new File(sub, "exefs_patches")), estimateSize(sub), false));
+                        any = true;
+                    } else if (hasDirectUnrealLooseAssets(sub)) {
+                        out.add(new Candidate(sub, sub.getName(), tid.toUpperCase(Locale.ROOT), null,
+                                "Unreal .pak/.bk2", estimateSize(sub), true));
+                        any = true;
+                    }
+                }
+            }
+        }
+        return any;
+    }
+
+    private static Candidate inspectSingleCandidate(File dir, String titleIdFilter) {
+        // 1. Atmosphere / nx2-flow/contents/<TID>
+        for (String rootName : new String[] {"atmosphere", "nx2-flow"}) {
+            File contents = new File(new File(dir, rootName), "contents");
+            if (contents.isDirectory()) {
+                File[] tids = contents.listFiles(File::isDirectory);
+                if (tids != null) {
+                    for (File t : tids) {
+                        if (!t.getName().matches("[0-9A-Fa-f]{16}")) continue;
+                        if (titleIdFilter != null && !titleIdFilter.isEmpty() && !t.getName().equalsIgnoreCase(titleIdFilter)) continue;
+                        File r = new File(t, "romfs"), e = new File(t, "exefs"), ch = new File(t, "cheats");
+                        File patches = new File(new File(dir, rootName), "exefs_patches");
+                        if (r.isDirectory() || (e.isDirectory() && hasFiles(e)) || (ch.isDirectory() && hasFiles(ch)) || hasIps(patches)) {
+                            return new Candidate(dir, dir.getName(), t.getName().toUpperCase(Locale.ROOT),
+                                    firstUnrealProject(r), describeKind(r, e, ch, patches), estimateSize(dir), false);
+                        }
+                    }
+                }
+            }
+            File patches = new File(new File(dir, rootName), "exefs_patches");
+            if (hasIps(patches)) {
+                return new Candidate(dir, dir.getName(), null, null, "Code patch", estimateSize(dir), false);
+            }
+        }
+        // 2. Bare romfs/exefs/cheats/exefs_patches
+        File romfs = new File(dir, "romfs"), exefs = new File(dir, "exefs"), cheats = new File(dir, "cheats"), patches = new File(dir, "exefs_patches");
+        if (romfs.isDirectory() || (exefs.isDirectory() && hasFiles(exefs)) || (cheats.isDirectory() && hasFiles(cheats)) || hasIps(patches)) {
+            String npdmId = exefs.isDirectory() ? npdmTitleId(new File(exefs, "main.npdm")) : null;
+            if (titleIdFilter != null && !titleIdFilter.isEmpty() && npdmId != null && !npdmId.equalsIgnoreCase(titleIdFilter)) return null;
+            return new Candidate(dir, dir.getName(), npdmId, firstUnrealProject(romfs), describeKind(romfs, exefs, cheats, patches), estimateSize(dir), false);
+        }
+        // 3. Bare Unreal Engine RomFS tree (<Project>/Content/Paks|Movies)
+        if (isUnrealRomfsRoot(dir)) {
+            return new Candidate(dir, dir.getName(), null, firstUnrealProject(dir), "Unreal RomFS", estimateSize(dir), false);
+        }
+        return null;
+    }
+
+    private static String describeKind(File romfs, File exefs, File cheats, File patches) {
+        boolean hasR = romfs != null && romfs.isDirectory();
+        boolean hasC = (exefs != null && exefs.isDirectory() && hasFiles(exefs)) || hasIps(patches);
+        boolean hasCh = cheats != null && cheats.isDirectory() && hasFiles(cheats);
+        if (hasC && hasR) return "Code + RomFS";
+        if (hasC) return "Code";
+        if (hasR && hasCh) return "RomFS + Cheats";
+        if (hasR) return "RomFS";
+        if (hasCh) return "Cheats";
+        return "Files";
+    }
+
+    private static boolean hasDirectUnrealLooseAssets(File dir) {
+        File[] list = dir.listFiles();
+        if (list == null) return false;
+        for (File f : list) {
+            if (!f.isFile()) continue;
+            String l = f.getName().toLowerCase(Locale.ROOT);
+            if (l.endsWith(".pak") || l.endsWith(".utoc") || l.endsWith(".ucas") || l.endsWith(".bk2")) return true;
+        }
+        return false;
+    }
+
+    private static String firstUnrealProject(File root) {
+        if (root == null || !root.isDirectory()) return null;
+        File[] kids = root.listFiles(File::isDirectory);
+        if (kids == null) return null;
+        for (File k : kids) {
+            String n = k.getName();
+            if (n.startsWith(".") || n.equalsIgnoreCase("__MACOSX") || n.equalsIgnoreCase("atmosphere") || n.equalsIgnoreCase("mods")) continue;
+            File content = new File(k, "Content");
+            if (content.isDirectory() && (hasUnrealAsset(new File(content, "Paks"), 0) || hasUnrealAsset(new File(content, "Movies"), 0))) {
+                return n;
+            }
+        }
+        return null;
+    }
+
+    /** Detects all 16-hex game Title IDs referenced inside a folder or extracted archive (Atmosphere, Ryujinx, nx2-flow, exefs/main.npdm). */
+    public static java.util.Set<String> detectTitleIds(File staging) {
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        detectTitleIdsInto(staging, ids, 0);
+        return ids;
+    }
+
+    private static void detectTitleIdsInto(File dir, java.util.Set<String> out, int depth) {
+        if (depth > 4 || dir == null || !dir.isDirectory()) return;
+        String dn = dir.getName();
+        if (depth > 0 && (dn.startsWith(".") || dn.equalsIgnoreCase("__MACOSX"))) return;
+        File npdm = new File(dir, "main.npdm");
+        if (npdm.isFile()) {
+            String pid = npdmTitleId(npdm);
+            if (pid != null) out.add(pid.toUpperCase(Locale.ROOT));
+        }
+        if (dn.equalsIgnoreCase("contents") || dn.equalsIgnoreCase("mods")) {
+            File[] tids = dir.listFiles(File::isDirectory);
+            if (tids != null) for (File t : tids) {
+                if (t.getName().matches("[0-9A-Fa-f]{16}")) out.add(t.getName().toUpperCase(Locale.ROOT));
+            }
+        }
+        File[] kids = dir.listFiles(File::isDirectory);
+        if (kids != null) for (File k : kids) detectTitleIdsInto(k, out, depth + 1);
+    }
+
+    /** Detects Unreal Engine project root names (e.g. "Phoenix") inside a folder or extracted archive. */
+    public static java.util.Set<String> detectUnrealProjects(File staging) {
+        java.util.Set<String> projs = new java.util.LinkedHashSet<>();
+        detectUnrealProjectsInto(staging, projs, 0);
+        return projs;
+    }
+
+    private static void detectUnrealProjectsInto(File dir, java.util.Set<String> out, int depth) {
+        if (depth > 4 || dir == null || !dir.isDirectory()) return;
+        String dn = dir.getName();
+        if (depth > 0 && (dn.startsWith(".") || dn.equalsIgnoreCase("__MACOSX"))) return;
+        String p = firstUnrealProject(dir);
+        if (p != null) out.add(p);
+        File[] kids = dir.listFiles(File::isDirectory);
+        if (kids != null) for (File k : kids) detectUnrealProjectsInto(k, out, depth + 1);
+    }
+
+    /**
+     * Installs loose Unreal voice/asset files (.pak/.utoc/.ucas -> romfs/<project>/Content/Paks/, .bk2 -> romfs/<project>/Content/Movies/)
+     * when a user picks a bare folder of voiceover files without any romfs/ or Content/ wrapper.
+     */
+    public static Result importLooseUnreal(File staging, File modsRoot, String titleId, String displayName, String unrealProject, Progress progress) {
+        if (progress == null) progress = NONE;
+        File dest = null;
+        try {
+            if (staging == null || !staging.isDirectory() || !hasDirectUnrealLooseAssets(staging)) {
+                return Result.fail("No .pak, .utoc, .ucas or .bk2 files found in that folder.");
+            }
+            String preferred = displayName != null && !displayName.isBlank() ? displayName : staging.getName();
+            String name = ModStore.freeName(modsRoot, titleId, preferred);
+            File made = new File(ModStore.gameDir(modsRoot, titleId), name);
+            if (!made.mkdirs()) throw new IOException("could not create " + made);
+            dest = made;
+            Files.write(new File(dest, ModStore.INSTALLING).toPath(), new byte[0]);
+
+            String proj = unrealProject != null && !unrealProject.isBlank() ? unrealProject.trim() : "";
+            File paksDst = proj.isEmpty() ? new File(dest, "romfs") : new File(dest, "romfs/" + proj + "/Content/Paks");
+            File moviesDst = proj.isEmpty() ? new File(dest, "romfs") : new File(dest, "romfs/" + proj + "/Content/Movies");
+
+            File[] list = staging.listFiles(File::isFile);
+            long total = 0, done = 0;
+            List<File> assets = new ArrayList<>();
+            if (list != null) {
+                for (File f : list) {
+                    String l = f.getName().toLowerCase(Locale.ROOT);
+                    if (l.endsWith(".pak") || l.endsWith(".utoc") || l.endsWith(".ucas") || l.endsWith(".bk2")) {
+                        assets.add(f);
+                        total += f.length();
+                    }
+                }
+            }
+            for (File f : assets) {
+                String l = f.getName().toLowerCase(Locale.ROOT);
+                File targetDir = l.endsWith(".bk2") ? moviesDst : paksDst;
+                Files.createDirectories(targetDir.toPath());
+                Files.copy(f.toPath(), new File(targetDir, f.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+                done += f.length();
+                progress.onProgress(done, total, f.getName());
+            }
+            ModStore.Mod m = new ModStore.Mod(dest);
+            m.name = name;
+            m.version = "";
+            m.enabled = true;
+            List<ModStore.Mod> before = ModStore.list(modsRoot, titleId);
+            ModStore.saveOrder(before);
+            m.order = before.size();
+            m.kind = ModStore.KIND_FILES;
+            Files.deleteIfExists(new File(dest, ModStore.INSTALLING).toPath());
+            ModStore.save(m);
+            return Result.ok(name, m.kind);
+        } catch (IOException | RuntimeException e) {
+            if (dest != null) deleteTree(dest);
+            return Result.fail("Could not import Unreal files: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
+    }
+
+    /**
+     * Checks whether an installed mod's romfs/ files overlap with any other currently enabled mod for the same game
+     * (e.g. Male vs Female Russian voiceover mods replacing the same .pak/.bk2 files). Returns conflicting mod names.
+     */
+    public static List<String> findConflictingMods(File modsRoot, String titleId, String newModName) {
+        List<String> conflicts = new ArrayList<>();
+        if (modsRoot == null || titleId == null || newModName == null) return conflicts;
+        File newRomfs = new File(new File(ModStore.gameDir(modsRoot, titleId), newModName), "romfs");
+        if (!newRomfs.isDirectory()) return conflicts;
+        java.util.Set<String> newFiles = collectRelativeFiles(newRomfs, 8000);
+        if (newFiles.isEmpty()) return conflicts;
+        for (ModStore.Mod other : ModStore.list(modsRoot, titleId)) {
+            if (!other.enabled || other.name.equals(newModName)) continue;
+            File otherRomfs = new File(other.dir, "romfs");
+            if (!otherRomfs.isDirectory()) continue;
+            if (hasOverlap(otherRomfs, otherRomfs.toPath(), newFiles, 8000)) {
+                conflicts.add(other.name);
+            }
+        }
+        return conflicts;
+    }
+
+    private static java.util.Set<String> collectRelativeFiles(File root, int limit) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        Path base = root.toPath();
+        collectRelInto(root, base, out, limit);
+        return out;
+    }
+
+    private static void collectRelInto(File dir, Path base, java.util.Set<String> out, int limit) {
+        if (out.size() >= limit || !dir.isDirectory()) return;
+        File[] list = dir.listFiles();
+        if (list == null) return;
+        for (File f : list) {
+            if (out.size() >= limit) return;
+            if (f.isDirectory()) collectRelInto(f, base, out, limit);
+            else if (f.isFile()) out.add(base.relativize(f.toPath()).toString().replace('\\', '/').toLowerCase(Locale.ROOT));
+        }
+    }
+
+    private static boolean hasOverlap(File dir, Path base, java.util.Set<String> target, int limit) {
+        int[] seen = {0};
+        return hasOverlapInto(dir, base, target, seen, limit);
+    }
+
+    private static boolean hasOverlapInto(File dir, Path base, java.util.Set<String> target, int[] seen, int limit) {
+        if (seen[0] >= limit || !dir.isDirectory()) return false;
+        File[] list = dir.listFiles();
+        if (list == null) return false;
+        for (File f : list) {
+            if (seen[0] >= limit) return false;
+            if (f.isDirectory()) {
+                if (hasOverlapInto(f, base, target, seen, limit)) return true;
+            } else if (f.isFile()) {
+                seen[0]++;
+                String rel = base.relativize(f.toPath()).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
+                if (target.contains(rel)) return true;
+            }
+        }
+        return false;
     }
 
     static void deleteTree(File f) {

@@ -58,8 +58,13 @@ final class DumpSurvey {
             StringBuilder summary = new StringBuilder(1024);
             File[] primaryNup = new File[1];
             File outFile = null;
+            java.util.function.Consumer<String> step = msg -> UI.post(() -> {
+                if (!a.isFinishing() && !a.isDestroyed()) {
+                    try { progress.setMessage(msg); } catch (Throwable ignored) {}
+                }
+            });
             try {
-                outFile = executeSurvey(a, inputs, titleIdHint, nameHint, report, summary, primaryNup);
+                outFile = executeSurvey(a, inputs, titleIdHint, nameHint, report, summary, primaryNup, step);
             } catch (Throwable t) {
                 report.append("\n[ERROR] ").append(t.getClass().getSimpleName()).append(": ").append(t.getMessage()).append('\n');
                 summary.append("\nОшибка анализа: ").append(t.getMessage());
@@ -75,8 +80,8 @@ final class DumpSurvey {
                         .setTitle("Отчёт анализа (Survey)")
                         .setMessage(preview + (saved != null ? "\n\nФайл сохранён:\n" + saved.getName() : ""))
                         .setNegativeButton("Закрыть", null);
-                if (nupToVerify != null && nupToVerify.isFile()) {
-                    dlg.setNeutralButton("Проверить SHA-256 .nup", (d, w) -> verifyNupIntegrity(a, nupToVerify));
+                if (nupToVerify != null && (nupToVerify.isFile() || Nup.picked(nupToVerify))) {
+                    dlg.setNeutralButton("Проверить SHA-256 .nup", (d, w) -> verifyNupIntegrity(a, nupToVerify, fullText));
                 } else {
                     dlg.setNeutralButton("Скопировать", (d, w) -> {
                         ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -94,7 +99,7 @@ final class DumpSurvey {
         }, "galaxynx-dump-survey").start();
     }
 
-    private static void verifyNupIntegrity(Activity a, File nupFile) {
+    private static void verifyNupIntegrity(Activity a, File nupFile, String surveyFullText) {
         AlertDialog progress = new dev.peanuts.ui.Sheet(a)
                 .setTitle("Проверка целостности .nup")
                 .setMessage("Проверка SHA-256 оглавления (TOC) и модулей ExeFS для " + nupFile.getName() + "…")
@@ -136,6 +141,13 @@ final class DumpSurvey {
                         .setTitle(title)
                         .setMessage(finalMsg)
                         .setPositiveButton("Закрыть", null)
+                        .setNeutralButton("Скопировать Survey", (d, w) -> {
+                            ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null && surveyFullText != null) {
+                                cm.setPrimaryClip(ClipData.newPlainText("GalaxyNX Survey", surveyFullText));
+                                Toast.makeText(a, "Отчёт Survey скопирован в буфер", Toast.LENGTH_SHORT).show();
+                            }
+                        })
                         .show();
             });
         }, "galaxynx-nup-verify").start();
@@ -157,7 +169,9 @@ final class DumpSurvey {
     }
 
     private static File executeSurvey(Activity a, List<File> inputs, String titleIdHint, String nameHint,
-                                      StringBuilder r, StringBuilder sum, File[] primaryNup) throws IOException {
+                                      StringBuilder r, StringBuilder sum, File[] primaryNup,
+                                      java.util.function.Consumer<String> step) throws IOException {
+        step.accept("1/4 · Чтение заголовков и ключей…");
         String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
         r.append("# GalaxyNX Ultra On-Device Dump Survey\n");
         r.append("timestamp=").append(ts).append('\n');
@@ -193,7 +207,7 @@ final class DumpSurvey {
         File dumpFolder = null;
 
         for (File f : inputs) {
-            if (f == null || !f.exists()) continue;
+            if (f == null || (!f.exists() && !Nup.picked(f))) continue;
             if (f.isDirectory()) {
                 dumpFolder = f;
                 r.append("input_dir=").append(f.getName()).append('\n');
@@ -275,6 +289,7 @@ final class DumpSurvey {
         else if (!keysLoaded) sum.append("\nКлючи: ошибка или не заданы");
 
         // 3. ExeFS extraction & header inspection (temporary dir always cleaned up!)
+        step.accept("2/4 · Анализ ExeFS, Build ID и main.npdm…");
         r.append("\n## 3. ExeFS, NSO Build IDs & NPDM\n");
         File tmpExefs = new File(a.getCacheDir(), "survey_exefs_" + System.currentTimeMillis());
         try {
@@ -322,6 +337,7 @@ final class DumpSurvey {
         }
 
         // 4. RomFS tree & magic bytes (zero RomFS copy)
+        step.accept("3/4 · Обход дерева RomFS…");
         r.append("\n## 4. RomFS Tree & Header Magics\n");
         if (!nupFiles.isEmpty()) {
             for (File nf : nupFiles) {
@@ -357,21 +373,25 @@ final class DumpSurvey {
             r.append("romfs_list=skipped\n");
         }
 
+        step.accept("4/4 · Проверка совместимости и сохранение…");
         appendCompatibilityAndDraft(detectedTitleId, detectedName, !nupFiles.isEmpty(), r, sum);
 
         String idTag = detectedTitleId.isEmpty() ? "unknown" : detectedTitleId;
         File out = new File(LogProvider.dir(a), "survey-" + idTag + "-" + ts + LogProvider.SURVEY);
         Files.write(out.toPath(), r.toString().getBytes(StandardCharsets.UTF_8));
+        LogProvider.pruneReports(a, 25);
         return out;
     }
 
     private static void appendCompatibilityAndDraft(String titleId, String name, boolean isNup,
                                                     StringBuilder r, StringBuilder sum) {
         String full = r.toString();
-        // Extract module build IDs & sys_res from report
+        // Extract module build IDs, real package version, display_version & sys_res from report
         Map<String, String> modBuilds = new LinkedHashMap<>();
         String sysRes = "";
         String firstRomfsMarker = "";
+        long bestVer = 0;
+        String displayVer = "";
         boolean hasPak = full.contains("ext=.pak") || full.contains(".pak\n");
         boolean hasUtoc = full.contains("ext=.utoc") || full.contains(".utoc\n");
         boolean hasBk2 = full.contains("ext=.bk2") || full.contains(".bk2\n");
@@ -384,6 +404,17 @@ final class DumpSurvey {
         boolean hasOodle = full.contains("OodleLZ_Decompress");
 
         for (String line : full.split("\n")) {
+            if (line.startsWith("pkg[") && line.contains("ver=")) {
+                long v = parseLongSafe(between(line, "ver=", " "));
+                if (v > bestVer) bestVer = v;
+            }
+            if (displayVer.isEmpty() && line.contains("display_version=")) {
+                displayVer = between(line, "display_version=", " ");
+            }
+            if (displayVer.isEmpty() && line.startsWith("nup_meta ") && line.contains("version=")) {
+                String mv = between(line, "version=", " ");
+                if (!mv.isEmpty() && !"null".equals(mv)) displayVer = mv;
+            }
             if (line.startsWith("file=") && line.contains("build_id=")) {
                 String fn = between(line, "file=", " ");
                 String bid = between(line, "build_id=", " ");
@@ -446,14 +477,20 @@ final class DumpSurvey {
         if (!name.isEmpty()) r.append("name\t").append(name).append('\n');
         if (!modBuilds.isEmpty()) {
             StringBuilder mods = new StringBuilder();
-            StringBuilder buildRow = new StringBuilder("build\tv0\t0.0.0");
+            String verLabel = displayVer.isEmpty() ? (bestVer == 0 ? "1.0.0" : "0.0.0") : displayVer;
+            StringBuilder buildRow = new StringBuilder("build\tv").append(bestVer).append('\t').append(verLabel);
             for (Map.Entry<String, String> e : modBuilds.entrySet()) {
                 if (mods.length() > 0) mods.append(' ');
                 mods.append(e.getKey());
                 buildRow.append('\t').append(e.getKey()).append('=').append(e.getValue());
             }
             r.append(buildRow).append('\n');
+            if (bestVer > 0) r.append("package\tv").append(bestVer).append('\n');
             r.append("modules\t").append(mods).append('\n');
+        }
+        if (titleId.startsWith("0400")) {
+            r.append("# Switch 2 / Ounce profile notes: ZBIC=").append(hasZbic)
+                    .append(" DLSS_FSR3=").append(hasDlss).append(" CompNRO23=").append(hasCompNro).append('\n');
         }
         if (!firstRomfsMarker.isEmpty()) r.append("romfs_marker\t").append(firstRomfsMarker).append('\n');
         if (!sysRes.isEmpty()) r.append("sys_resource\t").append(sysRes).append('\n');
@@ -515,7 +552,9 @@ final class DumpSurvey {
     }
 
     private static boolean isNupFile(File f) {
-        if (f == null || !f.isFile()) return false;
+        if (f == null) return false;
+        if (Nup.picked(f)) return true;
+        if (!f.isFile()) return false;
         String l = f.getName().toLowerCase(Locale.ROOT);
         if (l.endsWith(".nup")) return true;
         byte[] head = readHead(f, 4);
@@ -561,7 +600,7 @@ final class DumpSurvey {
                     r.append('\n');
                     if ("sdk".equals(name) || "main".equals(name)) {
                         try {
-                            byte[] sample = nup.read(f, Math.min(f.size, 4L << 20));
+                            byte[] sample = nup.read(f, Math.min(f.size, 1L << 20));
                             scanBufferStrings(sample, sample.length, name, r);
                         } catch (Throwable t) {
                             r.append("strings_").append(name).append("_err=").append(t.getMessage()).append('\n');
@@ -618,6 +657,7 @@ final class DumpSurvey {
                 entries.sort((x, y) -> Long.compare(y.node.size, x.node.size));
                 r.append("### Largest & Key NUP RomFS Files (size | codec | magic32 | path)\n");
                 int shown = 0;
+                int magicReads = 0;
                 for (NupEntry e : entries) {
                     String lower = e.path.toLowerCase(Locale.ROOT);
                     boolean keyFile = lower.endsWith(".pak") || lower.endsWith(".utoc") || lower.endsWith(".ucas")
@@ -625,10 +665,14 @@ final class DumpSurvey {
                             || lower.endsWith(".bk2") || lower.contains("shader") || lower.contains("pipeline");
                     if (shown < 120 || (keyFile && shown < 260)) {
                         String magicHex = "-";
-                        try {
-                            byte[] h = nup.read(e.node, 32);
-                            if (h != null && h.length > 0) magicHex = toHex(h, 0, Math.min(h.length, 32));
-                        } catch (Throwable ignored) {}
+                        // Cap Zstd header probes to top 40 largest/key files so 25 GB .nup surveys finish in < 1s
+                        if (magicReads < 40 && (shown < 20 || keyFile)) {
+                            try {
+                                byte[] h = nup.read(e.node, 32);
+                                if (h != null && h.length > 0) magicHex = toHex(h, 0, Math.min(h.length, 32));
+                                magicReads++;
+                            } catch (Throwable ignored) {}
+                        }
                         r.append(e.node.size).append('\t').append(e.node.codec == 0 ? "raw" : "zstd")
                                 .append('\t').append(magicHex).append('\t').append(e.path).append('\n');
                         shown++;
@@ -666,7 +710,8 @@ final class DumpSurvey {
                     .append(" text=").append(textSz)
                     .append(" ro=").append(roSz)
                     .append(" data=").append(dataSz);
-            if ((flags & 0x40) != 0) r.append(" [ZBIC]");
+            if ((flags & 0x40) != 0) r.append(" [ZBIC] nso_compressed=zbic");
+            else if ((flags & 0x07) != 0) r.append(" nso_compressed=lz4");
             if (modsSummary.length() > 0) modsSummary.append(", ");
             modsSummary.append(name).append('=').append(buildId.substring(0, 12));
         } else if ("NRO0".equals(magic) && head.length >= 0x20) {

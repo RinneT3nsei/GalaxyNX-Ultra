@@ -183,6 +183,23 @@ public final class ModImportUi {
      *  staging cleanup and the result callback, so every import path reports the same "Installed <name>" / "<error>" wording */
     private static void doImport(Activity a, File staging, ModPort kit, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, boolean deleteStagingAfter, ProgressUi progress, Callback done) {
         ModPort port = kit;   // a zip's, got before it was extracted
+        // Check for multi-mod packs (e.g. Male vs Female voiceover variants) or loose Unreal .pak/.bk2 folders when no mod kit matched
+        if (port == null) {
+            java.util.List<ModImporter.Candidate> candidates = ModImporter.discoverCandidates(staging, titleId);
+            if (candidates.size() >= 2) {
+                UI.post(() -> showCandidatePicker(a, staging, candidates, modsRoot, titleId, gameBuilds, gameFiles, deleteStagingAfter, progress, done));
+                return;
+            }
+            if (candidates.size() == 1 && candidates.get(0).rawUnrealLoose) {
+                ModImporter.Candidate only = candidates.get(0);
+                String proj = inferUnrealProject(titleId, only.unrealProject);
+                ModImporter.Result r = ModImporter.importLooseUnreal(only.sourceDir, modsRoot, titleId,
+                        displayName != null && !displayName.isBlank() ? displayName : only.name, proj, throttled(progress));
+                if (deleteStagingAfter) ModImporter.deleteTree(staging);
+                finishSingleResult(a, modsRoot, titleId, r, null, null, done);
+                return;
+            }
+        }
         ModImporter.Result r = null;
         String replaced = null;
         try {
@@ -212,16 +229,178 @@ public final class ModImportUi {
             if (merged.keep != null) name = merged.keep;
             if (!merged.gone.isEmpty()) replaced = merged.gone.get(merged.gone.size() - 1);
         }
-        ModImporter.Result end = r;
-        String installed = name, took = replaced;
-        ModStore.Mod now = end.ok ? ModStore.read(new File(ModStore.gameDir(modsRoot, titleId), name)) : null;
-        boolean off = now != null && !now.enabled;   // as the one it took the place of was
+        finishSingleResult(a, modsRoot, titleId, r, name, replaced, done);
+    }
+
+    /** Entry point for SmartModWizard once the target game and staging folder are known. Main thread. */
+    public static void installPreparedStaging(Activity a, File staging, boolean deleteStagingAfter, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ProgressUi progress, Callback done) {
+        ModImportHold.hold(a);
+        new Thread(() -> {
+            try {
+                doImport(a, staging, null, modsRoot, titleId, displayName, gameBuilds, null, deleteStagingAfter, progress, done);
+            } catch (RuntimeException e) {
+                if (deleteStagingAfter) ModImporter.deleteTree(staging);
+                UI.post(() -> done.onDone(false, "Could not install the mod: " + (e.getMessage() == null ? e.toString() : e.getMessage())));
+            } finally {
+                UI.post(() -> ModImportHold.release(a));
+            }
+        }, "peanuts-smart-mod").start();
+    }
+
+    private static void showCandidatePicker(Activity a, File staging, java.util.List<ModImporter.Candidate> candidates,
+                                            File modsRoot, String titleId, Map<String, String> gameBuilds,
+                                            ModPort.GameFiles gameFiles, boolean deleteStagingAfter,
+                                            ProgressUi progress, Callback done) {
+        if (a.isFinishing() || a.isDestroyed()) {
+            if (deleteStagingAfter) ModImporter.deleteTree(staging);
+            done.onDone(false, "Cancelled");
+            return;
+        }
+        String[] labels = new String[candidates.size()];
+        boolean[] checked = new boolean[candidates.size()];
+        for (int i = 0; i < candidates.size(); i++) {
+            ModImporter.Candidate c = candidates.get(i);
+            labels[i] = c.name + " (" + c.kindLabel + ", " + fmtSize(c.sizeBytes) + ")";
+            checked[i] = false;
+        }
+        boolean[] acted = {false};
+        new dev.peanuts.ui.Sheet(a)
+                .setTitle("Выберите моды (" + candidates.size() + ")")
+                .setMultiChoiceItems(labels, checked, (d, which, isChecked) -> checked[which] = isChecked)
+                .setNegativeButton("Отмена", (d, w) -> {
+                    acted[0] = true;
+                    if (deleteStagingAfter) new Thread(() -> ModImporter.deleteTree(staging), "peanuts-mod-clean").start();
+                    done.onDone(false, "Установка отменена.");
+                })
+                .setPositiveButton("Установить выбранные", (d, w) -> {
+                    acted[0] = true;
+                    java.util.List<ModImporter.Candidate> picked = new java.util.ArrayList<>();
+                    for (int i = 0; i < candidates.size(); i++) if (checked[i]) picked.add(candidates.get(i));
+                    if (picked.isEmpty()) {
+                        if (deleteStagingAfter) new Thread(() -> ModImporter.deleteTree(staging), "peanuts-mod-clean").start();
+                        done.onDone(false, "Ни один мод не выбран.");
+                        return;
+                    }
+                    installSelectedCandidates(a, staging, picked, modsRoot, titleId, gameBuilds, gameFiles, deleteStagingAfter, progress, done);
+                })
+                .setOnCancelListener(d -> {
+                    if (!acted[0]) {
+                        if (deleteStagingAfter) new Thread(() -> ModImporter.deleteTree(staging), "peanuts-mod-clean").start();
+                        done.onDone(false, "Установка отменена.");
+                    }
+                })
+                .show();
+    }
+
+    private static void installSelectedCandidates(Activity a, File staging, java.util.List<ModImporter.Candidate> picked,
+                                                  File modsRoot, String titleId, Map<String, String> gameBuilds,
+                                                  ModPort.GameFiles gameFiles, boolean deleteStagingAfter,
+                                                  ProgressUi progress, Callback done) {
+        ModImportHold.hold(a);
+        new Thread(() -> {
+            java.util.List<String> okNames = new java.util.ArrayList<>();
+            java.util.List<String> errors = new java.util.ArrayList<>();
+            java.util.Set<String> allConflicts = new java.util.LinkedHashSet<>();
+            boolean anyCode = false;
+            try {
+                for (int i = 0; i < picked.size(); i++) {
+                    ModImporter.Candidate c = picked.get(i);
+                    final String step = "Мод " + (i + 1) + "/" + picked.size() + ": " + c.name;
+                    UI.post(() -> progress.onProgress(0, 0, step));
+                    ModImporter.Result r;
+                    if (c.rawUnrealLoose) {
+                        r = ModImporter.importLooseUnreal(c.sourceDir, modsRoot, titleId, c.name,
+                                inferUnrealProject(titleId, c.unrealProject), throttled(progress));
+                    } else {
+                        r = ModImporter.importFrom(c.sourceDir, modsRoot, titleId, c.name, gameBuilds, null, gameFiles, throttled(progress));
+                    }
+                    if (r.ok) {
+                        okNames.add(r.modName);
+                        if (ModStore.KIND_CODE.equals(r.kind)) anyCode = true;
+                        File dir = new File(ModStore.gameDir(modsRoot, titleId), r.modName);
+                        UI.post(() -> done.installed(dir));
+                        allConflicts.addAll(ModImporter.findConflictingMods(modsRoot, titleId, r.modName));
+                    } else {
+                        errors.add(c.name + ": " + r.error);
+                    }
+                }
+            } finally {
+                if (deleteStagingAfter) ModImporter.deleteTree(staging);
+                UI.post(() -> ModImportHold.release(a));
+            }
+            allConflicts.removeAll(okNames);
+            boolean ok = !okNames.isEmpty();
+            StringBuilder msg = new StringBuilder();
+            if (ok) {
+                msg.append("Установлено модов: ").append(okNames.size()).append(" (").append(String.join(", ", okNames)).append(").");
+                if (anyCode) msg.append(" Моды с кодом требуют пересборки игры с модами.");
+            }
+            if (!errors.isEmpty()) {
+                if (msg.length() > 0) msg.append("\n");
+                msg.append("Ошибки: ").append(String.join("; ", errors));
+            }
+            final String finalMsg = msg.toString();
+            final java.util.List<String> conflictList = new java.util.ArrayList<>(allConflicts);
+            UI.post(() -> {
+                done.onDone(ok, finalMsg);
+                if (ok && !conflictList.isEmpty()) showConflictDialog(a, modsRoot, titleId, okNames, conflictList);
+            });
+        }, "peanuts-mod-multi").start();
+    }
+
+    private static void finishSingleResult(Activity a, File modsRoot, String titleId, ModImporter.Result end,
+                                           String resolvedName, String replaced, Callback done) {
+        String installed = resolvedName != null ? resolvedName : end.modName;
+        PortInstall.Receipt rc = end.ok && installed != null ? PortInstall.receipt(new File(ModStore.gameDir(modsRoot, titleId), installed)) : null;
+        ModStore.Mod now = end.ok && installed != null ? ModStore.read(new File(ModStore.gameDir(modsRoot, titleId), installed)) : null;
+        boolean off = now != null && !now.enabled;
         String with = rc == null || rc.version.isEmpty() ? "" : " with mod kit " + rc.version;
-        // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
-        if (end.ok) { File dir = new File(ModStore.gameDir(modsRoot, titleId), installed); UI.post(() -> done.installed(dir)); }
-        UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
-                + (took != null ? " It took the place of " + (took.equals(installed) ? "the one added before." : took + ".") : "")
-                + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error));
+        java.util.List<String> conflicts = end.ok && installed != null ? ModImporter.findConflictingMods(modsRoot, titleId, installed) : java.util.Collections.emptyList();
+        if (end.ok && installed != null) {
+            File dir = new File(ModStore.gameDir(modsRoot, titleId), installed);
+            UI.post(() -> done.installed(dir));
+        }
+        UI.post(() -> {
+            done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
+                    + (replaced != null ? " It took the place of " + (replaced.equals(installed) ? "the one added before." : replaced + ".") : "")
+                    + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error);
+            if (end.ok && !conflicts.isEmpty()) {
+                showConflictDialog(a, modsRoot, titleId, java.util.Collections.singletonList(installed), conflicts);
+            }
+        });
+    }
+
+    private static void showConflictDialog(Activity a, File modsRoot, String titleId,
+                                           java.util.List<String> newMods, java.util.List<String> conflicting) {
+        if (a == null || a.isFinishing() || a.isDestroyed()) return;
+        new dev.peanuts.ui.Sheet(a)
+                .setTitle("Конфликт файлов модов")
+                .setMessage("Новый мод (" + String.join(", ", newMods) + ") заменяет те же файлы RomFS, что и уже включённые моды:\n\n"
+                        + String.join("\n", conflicting)
+                        + "\n\nЧтобы моды (например, две озвучки) не мешали друг другу, лучше выключить старые.")
+                .setNegativeButton("Оставить оба", null)
+                .setPositiveButton("Выключить старые", (d, w) -> {
+                    for (ModStore.Mod m : ModStore.list(modsRoot, titleId)) {
+                        if (conflicting.contains(m.name) && m.enabled) {
+                            m.enabled = false;
+                            try { ModStore.save(m); } catch (IOException ignored) {}
+                        }
+                    }
+                    Toast.makeText(a, "Конфликтующие моды выключены", Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private static String inferUnrealProject(String titleId, String detectedProject) {
+        if (detectedProject != null && !detectedProject.isBlank()) return detectedProject;
+        if (titleId != null && (titleId.equalsIgnoreCase("0100F7E00C70E000") || titleId.equalsIgnoreCase("0400F7E00C70E000"))) return "Phoenix";
+        return "";
+    }
+
+    private static String fmtSize(long bytes) {
+        if (bytes >= 1_000_000_000L) return String.format(java.util.Locale.ROOT, "%.2f ГБ", bytes / 1e9);
+        if (bytes >= 1_000_000L) return String.format(java.util.Locale.ROOT, "%.1f МБ", bytes / 1e6);
+        return Math.max(1, bytes / 1024L) + " КБ";
     }
 
     /**
