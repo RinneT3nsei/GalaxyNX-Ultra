@@ -102,8 +102,16 @@ public final class NxDriversScreen extends FrameLayout {
         }
 
         // Diagnostics & Verification
-        body.addView(NxComponents.sectionHeader(c, "Диагностика Vulkan"));
+        body.addView(NxComponents.sectionHeader(c, "Диагностика Vulkan и сравнение"));
         LinearLayout diag = NxComponents.glassGroup(c);
+        diag.addView(NxComponents.actionRow(c, NxIcons.Glyph.BOLT, "Сравнение драйверов по логам",
+                "Реальные FPS, просадки и фризы на ваших драйверах", "Сравнить",
+                v -> host.openDriverComparison(null)));
+        diag.addView(NxComponents.divider(c));
+        diag.addView(NxComponents.actionRow(c, NxIcons.Glyph.CHIP, "Паспорт драйвера Vulkan",
+                "Возможности Adreno 750 для Switch 1 и Switch 2", "Открыть",
+                v -> host.openDriverPassport()));
+        diag.addView(NxComponents.divider(c));
         diag.addView(NxComponents.actionRow(c, NxIcons.Glyph.SHIELD, "Проверка готовности (Readiness)",
                 "Расширения Vulkan, память и совместимость драйвера", "Запуск",
                 v -> host.openReadinessCheck()));

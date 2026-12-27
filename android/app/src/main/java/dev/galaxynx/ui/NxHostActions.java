@@ -79,6 +79,9 @@ public interface NxHostActions {
     void removeDriver(NxModels.DriverItem driver, Runnable onChanged);
     void openReadinessCheck();
     void openGraphicsSelftest();
+    void openDriverComparison(String titleIdOrNull);
+    void openDriverPassport();
+    void openLogDoctor(String titleIdOrNull);
 
     // System Settings
     NxModels.SystemSnapshot loadSystem();

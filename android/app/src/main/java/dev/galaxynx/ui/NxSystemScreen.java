@@ -170,6 +170,9 @@ public final class NxSystemScreen extends FrameLayout {
                     on -> host.setSystemBool("adb_control", on, this::refresh)));
         }
         sys.addView(NxComponents.divider(c));
+        sys.addView(NxComponents.actionRow(c, NxIcons.Glyph.BOLT, "Диагностика запуска (LogDoctor)",
+                "FPS, топ фризов, ошибки и советы S24 Ultra", "Анализ", v -> host.openLogDoctor(null)));
+        sys.addView(NxComponents.divider(c));
         sys.addView(NxComponents.actionRow(c, NxIcons.Glyph.LOG, "Поделиться последним логом",
                 "Отправить лог игры или сборки", "Отправить", v -> host.shareNewestLog()));
         sys.addView(NxComponents.divider(c));

@@ -409,6 +409,14 @@ public final class NxGameHub extends FrameLayout {
         advCard.addView(NxComponents.switchRow(c, NxIcons.Glyph.CHIP, "Instanced Draws", "Объединение повторяющихся мешей (эксперим.)", cfg.instancedDraws,
                 on -> { host.setGameBool(game, "instanced", on); cfg.instancedDraws = on; }));
         advCard.addView(NxComponents.divider(c));
+        advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.BOLT, "Диагностика последнего запуска",
+                "FPS, топ фризов и советы S24 Ultra для этой игры", "Анализ",
+                v -> host.openLogDoctor(game.titleId)));
+        advCard.addView(NxComponents.divider(c));
+        advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.CHIP, "Сравнить драйверы в этой игре",
+                "Какой драйвер показал лучший FPS по логам", "Сравнить",
+                v -> host.openDriverComparison(game.titleId)));
+        advCard.addView(NxComponents.divider(c));
         advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.LOG, "Поделиться логом игры", "Последний лог запуска или сборки", "Отправить",
                 v -> host.shareGameLog(game)));
         advCard.addView(NxComponents.divider(c));

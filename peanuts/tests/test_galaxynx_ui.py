@@ -358,15 +358,32 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('DM_VK_PRUNE_MS", 3', tex_c)
         self.assertIn('vkWaitForFences', lsfg_c)
 
-        # On-device Dump Survey extractor (Switch 1 / Switch 2 metadata & RomFS tree)
+        # On-device Dump Survey extractor (Switch 1 / Switch 2 metadata, .nup & RomFS tree)
         survey_j = (LAUNCHER / 'DumpSurvey.java').read_text(encoding='utf-8')
         self.assertIn('summarizeKeyNames(', survey_j)
         self.assertIn('Native.listRomfs(', survey_j)
         self.assertIn('LogProvider.SURVEY', survey_j)
+        self.assertIn('verifyNupIntegrity(', survey_j)
+        self.assertIn('## 5. Draft game.tsv', survey_j)
         jni_c = (REPO / 'dm/peanuts/import/nximport_jni.c').read_text(encoding='utf-8')
         self.assertIn('Java_dev_peanuts_importer_Native_listRomfs', jni_c)
         sys_scr = (NX_UI / 'NxSystemScreen.java').read_text(encoding='utf-8')
         self.assertIn('host.openDumpSurvey()', sys_scr)
+        self.assertIn('host.openLogDoctor(', sys_scr)
+
+        # LogDoctor, multi-driver comparison, Vulkan passport & nx2-flow / Unreal mod layouts
+        doctor_j = (LAUNCHER / 'LogDoctor.java').read_text(encoding='utf-8')
+        self.assertIn('analyzeLatest(', doctor_j)
+        self.assertIn('compareDrivers(', doctor_j)
+        self.assertIn('showDriverPassport(', doctor_j)
+        drv_scr = (NX_UI / 'NxDriversScreen.java').read_text(encoding='utf-8')
+        self.assertIn('host.openDriverComparison(', drv_scr)
+        self.assertIn('host.openDriverPassport()', drv_scr)
+        hub_scr = (NX_UI / 'NxGameHub.java').read_text(encoding='utf-8')
+        self.assertIn('host.openLogDoctor(game.titleId)', hub_scr)
+        mod_imp = (APP / 'main/java/dev/peanuts/mods/ModImporter.java').read_text(encoding='utf-8')
+        self.assertIn('detectNx2Flow(', mod_imp)
+        self.assertIn('isUnrealRomfsRoot(', mod_imp)
 
 
 if __name__ == '__main__':

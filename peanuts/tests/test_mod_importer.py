@@ -642,6 +642,29 @@ move	romfs/Audio/pBGM_CT_09_N.bfstm	romfs/Audio/pBGM_SlotZ_N.bfstm
                            check=True, capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), 'parsed %d' % len(recipes))
 
+    def test_nx2_flow_contents_and_mods_layouts(self):
+        self.write(f'nx2-flow/contents/{self.title}/romfs/Phoenix/Content/Paks/voice_P.pak', b'pak')
+        self.assertEqual(self.run_import('RusVoice'), 'ok: RusVoice files')
+        self.assertTrue((self.mod_dir('RusVoice') / 'romfs/Phoenix/Content/Paks/voice_P.pak').is_file())
+
+    def test_nx2_flow_named_mod_and_mismatch(self):
+        self.write(f'nx2-flow/mods/{self.title}/MaleVoice/romfs/Phoenix/Content/Movies/intro.bk2', b'bk2')
+        self.assertEqual(self.run_import('PackZip'), 'ok: MaleVoice files')
+        self.assertTrue((self.mod_dir('MaleVoice') / 'romfs/Phoenix/Content/Movies/intro.bk2').is_file())
+
+    def test_nx2_flow_wrong_title_id_rejected(self):
+        self.write('nx2-flow/contents/0400FFFFFFFF0000/romfs/a.pak', b'pak')
+        out = self.run_import('WrongGame')
+        self.assertIn('0400FFFFFFFF0000', out)
+
+    def test_bare_unreal_content_paks_and_movies(self):
+        self.write('Phoenix/Content/Paks/RusVoiceMale_P.pak', b'pakdata')
+        self.write('Phoenix/Content/Movies/Intro_RU.bk2', b'bk2data')
+        self.assertEqual(self.run_import('RusVoiceMale'), 'ok: RusVoiceMale files')
+        m = self.mod_dir('RusVoiceMale')
+        self.assertTrue((m / 'romfs/Phoenix/Content/Paks/RusVoiceMale_P.pak').is_file())
+        self.assertTrue((m / 'romfs/Phoenix/Content/Movies/Intro_RU.bk2').is_file())
+
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

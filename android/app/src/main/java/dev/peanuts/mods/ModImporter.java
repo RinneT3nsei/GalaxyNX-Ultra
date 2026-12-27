@@ -303,6 +303,12 @@ public final class ModImporter {
             if (match == null && !ad.addOns.isEmpty()) return ad;   // add-on files alone
             if (match == null && other != null) { Layout l = new Layout(); l.mismatchedTitleId = other; return l; }
         }
+        // Switch 2 nx2-flow layout: nx2-flow/contents/<title ID>/{romfs,exefs,cheats} or nx2-flow/mods/<title ID>/[<mod name>/]{romfs,exefs,cheats}
+        File nx2Flow = new File(staging, "nx2-flow");
+        if (nx2Flow.isDirectory()) {
+            Layout nx2 = detectNx2Flow(nx2Flow, titleId);
+            if (nx2 != null) return nx2;
+        }
         // Bare: romfs/ and/or exefs/ directly at the staging root (or exefs_patches/ alone, as above)
         File romfs = new File(staging, "romfs"), exefs = new File(staging, "exefs"), cheats = new File(staging, "cheats");
         if (romfs.isDirectory() || (exefs.isDirectory() && hasFiles(exefs)) || (cheats.isDirectory() && hasFiles(cheats)) || hasIps(new File(staging, "exefs_patches"))) {
@@ -335,10 +341,117 @@ public final class ModImporter {
                 return l;
             }
             if (nCandidates == 0 && !l.addOns.isEmpty()) return l;   // add-on files alone: named after the picked zip or folder, not a title ID
+            // Bare Unreal Engine RomFS tree (e.g. Phoenix/Content/Paks/*.pak or Movies/*.bk2 voiceover packs without a romfs/ wrapper)
+            if (nCandidates == 0 && isUnrealRomfsRoot(staging)) {
+                l.root = staging;
+                l.romfs = staging;
+                return l;
+            }
             // PEANUTS: no game folder at all, only an SD card's root: a mod for a mod with code, which a console's player extracts to the card (Cobalt's mods: engage/mods/<name>/)
             if (nCandidates == 0 && !(l.sdcard = sdcardFolders(staging)).isEmpty()) return l;
         }
         return null;
+    }
+
+    /** Switch 2 nx2-flow mod layout: nx2-flow/contents/<TID>/{romfs,exefs,cheats} or nx2-flow/mods/<TID>/[<mod>/]{romfs,exefs,cheats} */
+    private static Layout detectNx2Flow(File nx2Flow, String titleId) {
+        File contents = new File(nx2Flow, "contents");
+        if (contents.isDirectory()) {
+            File[] tids = contents.listFiles(File::isDirectory);
+            if (tids != null && tids.length > 0) {
+                File match = null, firstOther = null;
+                for (File t : tids) {
+                    if (t.getName().equalsIgnoreCase(titleId)) match = t;
+                    else if (firstOther == null && t.getName().matches("[0-9A-Fa-f]{16}")) firstOther = t;
+                }
+                Layout l = new Layout();
+                addOnFolders(tids, titleId, l);
+                if (match != null || !l.addOns.isEmpty()) {
+                    if (match != null) {
+                        l.root = match;
+                        l.romfs = new File(match, "romfs");
+                        l.exefs = new File(match, "exefs");
+                        l.cheats = new File(match, "cheats");
+                    }
+                    File patches = new File(nx2Flow, "exefs_patches");
+                    if (hasIps(patches)) l.exefsPatches = patches;
+                    return l;
+                }
+                if (firstOther != null) { l.mismatchedTitleId = firstOther.getName().toUpperCase(Locale.ROOT); return l; }
+            }
+        }
+        File modsDir = new File(nx2Flow, "mods");
+        if (modsDir.isDirectory()) {
+            File[] tids = modsDir.listFiles(File::isDirectory);
+            if (tids != null && tids.length > 0) {
+                File match = null, firstOther = null;
+                for (File t : tids) {
+                    if (t.getName().equalsIgnoreCase(titleId)) match = t;
+                    else if (firstOther == null && t.getName().matches("[0-9A-Fa-f]{16}")) firstOther = t;
+                }
+                if (match != null) {
+                    File r = new File(match, "romfs"), e = new File(match, "exefs"), ch = new File(match, "cheats");
+                    if (r.isDirectory() || (e.isDirectory() && hasFiles(e)) || (ch.isDirectory() && hasFiles(ch))) {
+                        Layout l = new Layout();
+                        l.root = match; l.romfs = r; l.exefs = e; l.cheats = ch;
+                        l.exefsPatches = new File(match, "exefs_patches");
+                        return l;
+                    }
+                    File[] named = match.listFiles(File::isDirectory);
+                    if (named != null && named.length == 1) {
+                        File m = named[0];
+                        File mr = new File(m, "romfs"), me = new File(m, "exefs"), mch = new File(m, "cheats");
+                        if (mr.isDirectory() || (me.isDirectory() && hasFiles(me)) || (mch.isDirectory() && hasFiles(mch))) {
+                            Layout l = new Layout();
+                            l.root = m; l.romfs = mr; l.exefs = me; l.cheats = mch;
+                            l.exefsPatches = new File(m, "exefs_patches");
+                            l.suggestedName = m.getName();
+                            return l;
+                        }
+                    }
+                    if (isUnrealRomfsRoot(match)) {
+                        Layout l = new Layout();
+                        l.root = match; l.romfs = match;
+                        return l;
+                    }
+                }
+                if (firstOther != null) {
+                    Layout l = new Layout();
+                    l.mismatchedTitleId = firstOther.getName().toUpperCase(Locale.ROOT);
+                    return l;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** True when dir directly holds an Unreal Engine project tree (<Project>/Content/Paks or Movies with .pak/.utoc/.ucas/.bk2) */
+    private static boolean isUnrealRomfsRoot(File dir) {
+        File[] kids = dir.listFiles(File::isDirectory);
+        if (kids == null) return false;
+        for (File k : kids) {
+            String n = k.getName();
+            if (n.startsWith(".") || n.equalsIgnoreCase("__MACOSX") || n.equalsIgnoreCase("atmosphere") || n.equalsIgnoreCase("mods")) continue;
+            File content = new File(k, "Content");
+            if (!content.isDirectory()) continue;
+            if (hasUnrealAsset(new File(content, "Paks"), 0) || hasUnrealAsset(new File(content, "Movies"), 0)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasUnrealAsset(File dir, int depth) {
+        if (depth > 3 || !dir.isDirectory()) return false;
+        File[] list = dir.listFiles();
+        if (list == null) return false;
+        for (File f : list) {
+            if (f.isFile()) {
+                String l = f.getName().toLowerCase(Locale.ROOT);
+                if (l.endsWith(".pak") || l.endsWith(".utoc") || l.endsWith(".ucas") || l.endsWith(".bk2")) return true;
+            } else if (f.isDirectory() && hasUnrealAsset(f, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

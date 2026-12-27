@@ -1003,6 +1003,18 @@ final class NxMainBridge implements NxHostActions {
         a.startActivity(new Intent(a, SelftestActivity.class));
     }
 
+    @Override public void openDriverComparison(String titleIdOrNull) {
+        LogDoctor.compareDrivers(a, titleIdOrNull);
+    }
+
+    @Override public void openDriverPassport() {
+        LogDoctor.showDriverPassport(a, this::openReadinessCheck);
+    }
+
+    @Override public void openLogDoctor(String titleIdOrNull) {
+        LogDoctor.analyzeLatest(a, titleIdOrNull);
+    }
+
     // ---- System Settings ----
 
     @Override public NxModels.SystemSnapshot loadSystem() {

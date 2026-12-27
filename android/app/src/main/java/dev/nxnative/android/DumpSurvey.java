@@ -56,14 +56,16 @@ final class DumpSurvey {
         new Thread(() -> {
             StringBuilder report = new StringBuilder(16384);
             StringBuilder summary = new StringBuilder(1024);
+            File[] primaryNup = new File[1];
             File outFile = null;
             try {
-                outFile = executeSurvey(a, inputs, titleIdHint, nameHint, report, summary);
+                outFile = executeSurvey(a, inputs, titleIdHint, nameHint, report, summary, primaryNup);
             } catch (Throwable t) {
                 report.append("\n[ERROR] ").append(t.getClass().getSimpleName()).append(": ").append(t.getMessage()).append('\n');
                 summary.append("\nОшибка анализа: ").append(t.getMessage());
             }
             final File saved = outFile;
+            final File nupToVerify = primaryNup[0];
             final String preview = summary.toString();
             final String fullText = report.toString();
             UI.post(() -> {
@@ -72,20 +74,71 @@ final class DumpSurvey {
                 dev.peanuts.ui.Sheet dlg = new dev.peanuts.ui.Sheet(a)
                         .setTitle("Отчёт анализа (Survey)")
                         .setMessage(preview + (saved != null ? "\n\nФайл сохранён:\n" + saved.getName() : ""))
-                        .setNegativeButton("Закрыть", null)
-                        .setNeutralButton("Скопировать", (d, w) -> {
-                            ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
-                            if (cm != null) {
-                                cm.setPrimaryClip(ClipData.newPlainText("GalaxyNX Survey", fullText));
-                                Toast.makeText(a, "Отчёт скопирован в буфер", Toast.LENGTH_SHORT).show();
-                            }
-                        });
+                        .setNegativeButton("Закрыть", null);
+                if (nupToVerify != null && nupToVerify.isFile()) {
+                    dlg.setNeutralButton("Проверить SHA-256 .nup", (d, w) -> verifyNupIntegrity(a, nupToVerify));
+                } else {
+                    dlg.setNeutralButton("Скопировать", (d, w) -> {
+                        ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("GalaxyNX Survey", fullText));
+                            Toast.makeText(a, "Отчёт скопирован в буфер", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
                 if (saved != null && saved.isFile()) {
                     dlg.setPositiveButton("Поделиться отчётом", (d, w) -> shareReport(a, saved));
                 }
                 dlg.show();
             });
         }, "galaxynx-dump-survey").start();
+    }
+
+    private static void verifyNupIntegrity(Activity a, File nupFile) {
+        AlertDialog progress = new dev.peanuts.ui.Sheet(a)
+                .setTitle("Проверка целостности .nup")
+                .setMessage("Проверка SHA-256 оглавления (TOC) и модулей ExeFS для " + nupFile.getName() + "…")
+                .setCancelable(false)
+                .show();
+        new Thread(() -> {
+            String msg;
+            boolean ok = false;
+            try {
+                Nup nup = Nup.open(nupFile);   // verifies full superblock + TOC SHA-256
+                java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+                int checkedExefs = 0;
+                for (Nup.Pkg p : nup.packages) {
+                    if (p.exefsDir == Nup.NONE) continue;
+                    Nup.Node dir = nup.dir(p.exefsDir);
+                    if (dir == null) continue;
+                    for (Nup.Node c : nup.children(dir)) {
+                        if (c.dir) continue;
+                        nup.hashTo(c, md);   // verifies file SHA-256 against TOC
+                        checkedExefs++;
+                    }
+                }
+                ok = true;
+                msg = "Файл «" + nupFile.getName() + "» полностью исправен ✓\n\n"
+                        + "• Суперблок и оглавление (TOC): SHA-256 совпал\n"
+                        + "• Проверено модулей ExeFS: " + checkedExefs + " (все SHA-256 совпали)\n"
+                        + "• Пакетов внутри: " + nup.packages.size() + " · Файлов в TOC: " + nup.fileCount;
+            } catch (Throwable t) {
+                msg = "Обнаружена ошибка целостности ✗\n\n"
+                        + (t.getMessage() == null ? t.toString() : t.getMessage())
+                        + "\n\nВозможно, файл недокачался или повредился при копировании на телефон.";
+            }
+            final String title = ok ? "Целостность подтверждена ✓" : "Файл повреждён ✗";
+            final String finalMsg = msg;
+            UI.post(() -> {
+                try { progress.dismiss(); } catch (Throwable ignored) {}
+                if (a.isFinishing() || a.isDestroyed()) return;
+                new dev.peanuts.ui.Sheet(a)
+                        .setTitle(title)
+                        .setMessage(finalMsg)
+                        .setPositiveButton("Закрыть", null)
+                        .show();
+            });
+        }, "galaxynx-nup-verify").start();
     }
 
     private static void shareReport(Activity a, File reportFile) {
@@ -104,7 +157,7 @@ final class DumpSurvey {
     }
 
     private static File executeSurvey(Activity a, List<File> inputs, String titleIdHint, String nameHint,
-                                      StringBuilder r, StringBuilder sum) throws IOException {
+                                      StringBuilder r, StringBuilder sum, File[] primaryNup) throws IOException {
         String ts = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
         r.append("# GalaxyNX Ultra On-Device Dump Survey\n");
         r.append("timestamp=").append(ts).append('\n');
@@ -179,6 +232,7 @@ final class DumpSurvey {
 
         // Native .nup container inspection (Switch 2 / nx2-flow / Peanuts .nup — no prod.keys needed!)
         if (!nupFiles.isEmpty()) {
+            primaryNup[0] = nupFiles.get(0);
             r.append("\n## 2b. NUP Container Inspection\n");
             for (File nf : nupFiles) {
                 r.append("### NUP: ").append(nf.getName()).append(" (").append(nf.length()).append(" bytes)\n");
@@ -303,10 +357,121 @@ final class DumpSurvey {
             r.append("romfs_list=skipped\n");
         }
 
+        appendCompatibilityAndDraft(detectedTitleId, detectedName, !nupFiles.isEmpty(), r, sum);
+
         String idTag = detectedTitleId.isEmpty() ? "unknown" : detectedTitleId;
         File out = new File(LogProvider.dir(a), "survey-" + idTag + "-" + ts + LogProvider.SURVEY);
         Files.write(out.toPath(), r.toString().getBytes(StandardCharsets.UTF_8));
         return out;
+    }
+
+    private static void appendCompatibilityAndDraft(String titleId, String name, boolean isNup,
+                                                    StringBuilder r, StringBuilder sum) {
+        String full = r.toString();
+        // Extract module build IDs & sys_res from report
+        Map<String, String> modBuilds = new LinkedHashMap<>();
+        String sysRes = "";
+        String firstRomfsMarker = "";
+        boolean hasPak = full.contains("ext=.pak") || full.contains(".pak\n");
+        boolean hasUtoc = full.contains("ext=.utoc") || full.contains(".utoc\n");
+        boolean hasBk2 = full.contains("ext=.bk2") || full.contains(".bk2\n");
+        boolean hasWwise = full.contains("ext=.bnk") || full.contains("ext=.pck");
+        boolean hasZbic = full.contains("[ZBIC]");
+        boolean hasCompNro = full.contains("[COMPRESSED_NRO_23+]");
+        boolean hasUnreal = full.contains("UnrealEngine") || full.contains("UE5") || full.contains("SF_GLSL_SWITCH") || hasPak || hasUtoc;
+        boolean hasUnity = full.contains("global-metadata.dat") || full.contains("il2cpp");
+        boolean hasDlss = full.contains("DLSS") || full.contains("NVN2") || full.contains("nvn2");
+        boolean hasOodle = full.contains("OodleLZ_Decompress");
+
+        for (String line : full.split("\n")) {
+            if (line.startsWith("file=") && line.contains("build_id=")) {
+                String fn = between(line, "file=", " ");
+                String bid = between(line, "build_id=", " ");
+                if (!fn.isEmpty() && !bid.isEmpty() && !modBuilds.containsKey(fn)) {
+                    modBuilds.put(fn, bid.toLowerCase(Locale.ROOT));
+                }
+            }
+            if (sysRes.isEmpty() && line.contains("sys_res=")) {
+                sysRes = between(line, "sys_res=", " ");
+            }
+            if (firstRomfsMarker.isEmpty() && line.contains("\t/") && (line.endsWith(".pak") || line.endsWith(".utoc") || line.endsWith(".bin") || line.endsWith(".arc"))) {
+                int tab = line.lastIndexOf('\t');
+                if (tab >= 0 && tab + 2 < line.length()) {
+                    firstRomfsMarker = line.substring(tab + 2);   // strip leading '/'
+                }
+            }
+        }
+
+        // Traffic-light compatibility verdict at the top of the UI dialog summary
+        StringBuilder verdict = new StringBuilder();
+        Profile prof = titleId.isEmpty() ? null : Profile.of(titleId);
+        String mainBid = modBuilds.get("main");
+        if (prof != null) {
+            boolean buildMatch = mainBid != null && prof.builds != null
+                    && prof.builds.toLowerCase(Locale.ROOT).contains(mainBid);
+            if (buildMatch) {
+                verdict.append("Статус: 🟢 ГОТОВ К ЗАПУСКУ (профиль и версия совпадают)\n");
+            } else {
+                verdict.append("Статус: 🟡 ПРОФИЛЬ ЕСТЬ, НО ДРУГАЯ ВЕРСИЯ (нужна: ")
+                        .append(prof.supportedShort()).append(")\n");
+            }
+        } else if (titleId.startsWith("0400")) {
+            verdict.append("Статус: 🔵 SWITCH 2 ДАМП (нужен новый профиль — отправьте этот отчёт!)\n");
+        } else if (!titleId.isEmpty()) {
+            verdict.append("Статус: 🔵 ПРОФИЛЬ НЕ НАЙДЕН (отправьте этот отчёт для создания профиля)\n");
+        } else {
+            verdict.append("Статус: 🟠 TITLE ID НЕ ОПРЕДЕЛЁН (проверьте ключи или целостность файла)\n");
+        }
+
+        List<String> tags = new ArrayList<>();
+        if (isNup) tags.add(".nup (без ключей)");
+        if (hasUnreal) tags.add(full.contains("UE5") ? "Unreal Engine 5" : "Unreal Engine");
+        else if (hasUnity) tags.add("Unity");
+        if (hasOodle) tags.add("Oodle");
+        if (hasBk2) tags.add("Bink2");
+        if (hasWwise) tags.add("Wwise");
+        if (hasZbic) tags.add("Switch 2 ZBIC ✓");
+        if (hasDlss) tags.add("NVN2/DLSS → FSR3");
+        if (hasCompNro) tags.add("⚠ Сжатые NRO 23+");
+        if (!tags.isEmpty()) verdict.append("Технологии: ").append(String.join(" · ", tags)).append('\n');
+        verdict.append('\n');
+        sum.insert(0, verdict.toString());
+
+        // Auto-generated Draft game.tsv section in .survey.txt
+        r.append("\n## 5. Draft game.tsv\n");
+        if (!titleId.isEmpty()) {
+            r.append("title_id\t").append(titleId).append('\n');
+            r.append("program_id\t").append(titleId).append('\n');
+        }
+        if (!name.isEmpty()) r.append("name\t").append(name).append('\n');
+        if (!modBuilds.isEmpty()) {
+            StringBuilder mods = new StringBuilder();
+            StringBuilder buildRow = new StringBuilder("build\tv0\t0.0.0");
+            for (Map.Entry<String, String> e : modBuilds.entrySet()) {
+                if (mods.length() > 0) mods.append(' ');
+                mods.append(e.getKey());
+                buildRow.append('\t').append(e.getKey()).append('=').append(e.getValue());
+            }
+            r.append(buildRow).append('\n');
+            r.append("modules\t").append(mods).append('\n');
+        }
+        if (!firstRomfsMarker.isEmpty()) r.append("romfs_marker\t").append(firstRomfsMarker).append('\n');
+        if (!sysRes.isEmpty()) r.append("sys_resource\t").append(sysRes).append('\n');
+        if (hasPak || hasUtoc || hasBk2) {
+            r.append("zip_store\t.bk2:.pak:.ucas:.utoc:.metallib\n");
+        }
+        if (hasUnreal) {
+            r.append("shader_groups\tShaderArchive-Global-=global ShaderArchive-=game\n");
+        }
+        r.append("pad_layout\tfull\n");
+    }
+
+    private static String between(String s, String prefix, String delim) {
+        int a = s.indexOf(prefix);
+        if (a < 0) return "";
+        a += prefix.length();
+        int b = s.indexOf(delim, a);
+        return (b < 0 ? s.substring(a) : s.substring(a, b)).trim();
     }
 
     private static void summarizeKeyNames(File keysFile, StringBuilder r) {
