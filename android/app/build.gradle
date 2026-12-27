@@ -539,7 +539,7 @@ android {
         debug { jniDebuggable true }
         release {
             minifyEnabled false
-            debuggable !nxRelease       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable
+            debuggable providers.gradleProperty('nxDebuggable').map { it == 'true' }.getOrElse(!nxRelease)       // bring-up builds stay debuggable unless -PnxDebuggable=false or -PnxRelease=true
             signingConfig nxRelease ? signingConfigs.live : signingConfigs.debug
         }
     }

@@ -344,8 +344,19 @@ class GalaxyNxUiTest(unittest.TestCase):
         # Phase 4: CI hardening
         wf = (REPO / '.github/workflows/build-s24u-apk.yml').read_text(encoding='utf-8')
         self.assertIn('NX_DEBUG_KEYSTORE_B64', wf)
+        self.assertIn('EXPECTED_CERT_SHA256', wf)
+        self.assertIn('-PnxDebuggable=false', wf)
         self.assertIn('dm/gfx/tools/dmsh_xlate/**', wf)
         self.assertIn('GalaxyNX-Ultra-S24U-', wf)
+
+        # Log-driven S24U hitch & prewarm optimizations
+        pso_c = (REPO / 'dm/gfx/vk_android/vka_pso.c').read_text(encoding='utf-8')
+        self.assertIn('nxhost_prewarm_startup_active', pso_c)
+        self.assertIn('PC_BIG_MB = 12', pso_c)
+        launch_c = (REPO / 'android/app/src/main/cpp/nxlaunch.c').read_text(encoding='utf-8')
+        self.assertIn('nxhost_prewarm_startup_active', launch_c)
+        self.assertIn('DM_VK_PRUNE_MS", 3', tex_c)
+        self.assertIn('vkWaitForFences', lsfg_c)
 
 
 if __name__ == '__main__':

@@ -90,8 +90,20 @@ jobs:
           path: /home/runner/.cache/s24u-stage/stage
           key: ${{ steps.stage-cache.outputs.cache-primary-key }}
 
+      - name: Detect signing keystore source
+        id: keystore-source
+        env:
+          NX_DEBUG_KEYSTORE_B64: ${{ secrets.NX_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$NX_DEBUG_KEYSTORE_B64" ]; then
+            echo "from_secret=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "from_secret=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Restore or generate persistent debug.keystore (preserves APK upgrade signature)
         id: keystore-cache
+        if: steps.keystore-source.outputs.from_secret != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
@@ -113,7 +125,14 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=GalaxyNX Ultra S24U,O=GalaxyNX,C=UA"
           fi
-          keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -E "Alias|SHA-256" || true
+          KS_INFO=$(keytool -list -keystore ~/.android/debug.keystore -storepass android)
+          echo "$KS_INFO" | grep -E "Alias|SHA-256"
+          EXPECTED_SHA=$(echo "$KS_INFO" | sed -n 's/.*SHA-256.*: //p' | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ "${#EXPECTED_SHA}" -ne 64 ]; then
+            echo "ERROR: Could not read valid 64-hex SHA-256 from ~/.android/debug.keystore"
+            exit 1
+          fi
+          echo "EXPECTED_CERT_SHA256=$EXPECTED_SHA" >> "$GITHUB_ENV"
 
       - name: Build GalaxyNX Ultra S24 Ultra APK (arm64-v8a, minSdk 34, Release CMake, persistent debug key)
         run: |
@@ -127,6 +146,7 @@ jobs:
             -PnxLabel="GalaxyNX Ultra" \
             -PnxVersion="$VER" \
             -PnxVersionCode="${{ github.run_number }}" \
+            -PnxDebuggable=false \
             -PnxGenericHost=true \
             -PnxMinSdk=34 \
             -PnxPackEngine=native \
@@ -139,16 +159,18 @@ jobs:
           fi
 
       - name: Verify APK native libraries and persistent signing certificate
-        env:
-          NX_DEBUG_KEYSTORE_B64: ${{ secrets.NX_DEBUG_KEYSTORE_B64 }}
         run: |
           APK=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
           echo "Built APK: $APK"
           ls -lh "$APK"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$APKSIGNER" verify --print-certs "$APK" | tee /tmp/apksig.txt
-          if [ -z "$NX_DEBUG_KEYSTORE_B64" ] && ! grep -q "CN=GalaxyNX Ultra S24U" /tmp/apksig.txt; then
+          if ! grep -q "CN=GalaxyNX Ultra S24U" /tmp/apksig.txt; then
             echo "ERROR: APK was NOT signed with the persistent GalaxyNX Ultra S24U keystore!"
+            exit 1
+          fi
+          if ! grep -qi "SHA-256 digest: ${EXPECTED_CERT_SHA256}" /tmp/apksig.txt; then
+            echo "ERROR: APK SHA-256 does not match EXPECTED_CERT_SHA256 (${EXPECTED_CERT_SHA256})!"
             exit 1
           fi
           TMPDIR=$(mktemp -d)

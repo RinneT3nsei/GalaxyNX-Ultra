@@ -88,6 +88,8 @@ void nxhost_fps_hold60_set(int on);   // hle_fpslock.c: a steps framework held a
 #pragma weak nxhost_ctrl_state
 #pragma weak nxhost_ctrl_button
 #pragma weak nxhost_exec_program_callback
+#pragma weak nxhost_prewarm_startup_active
+int nxhost_prewarm_startup_active(void);
 
 // ---- Log: the host's stdout and stderr go straight into the log file (nothing is lost when the process dies), and a thread copies new lines to logcat ----
 // At the end of the file the thread sleeps until the file is written (inotify IN_MODIFY), not on a 20 ms timer: the timer woke it 50 times a second for the whole game,
@@ -725,6 +727,9 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
               : !strncmp(name, "0x", 2) ? 2
               : is_bg_thread(name) ? 4 : 0;
         if (!g) continue;
+        // During blocking startup prewarm (before guest entry), keep vk-prewarm / vk-psopre off little cores so cold driver prewarm runs ~3x faster on X4/A720.
+        if (g == 4 && nxhost_prewarm_startup_active && nxhost_prewarm_startup_active()
+                && (!strcmp(name, "vk-prewarm") || !strcmp(name, "vk-psopre"))) continue;
         const cpu_set_t *to = g == 1 ? &replay : g == 3 ? &high_mid : g == 4 ? &bg : &mid;
         if (isolate && g == 2 && !strncmp(name, "0x1001 ", sizeof("0x1001 ") - 1)) to = &main_core;
         cpu_set_t cur;

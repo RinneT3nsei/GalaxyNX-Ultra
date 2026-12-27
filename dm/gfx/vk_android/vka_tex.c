@@ -2459,7 +2459,11 @@ static void vka_tex_prune_locked(void) {
     // about 900 images in Mario Kart World at a 2300 MiB limit, and that took 0.8-1.2 s in one frame on Turnip (Adreno 740; each race lap met one). With a budget the
     // evictions go on in the next frames (g_prune_more) until the target is reached; the cache is over its limit by what was made meanwhile
     static uint64_t prune_frame, prune_ns; static int g_prune_more;
+#ifdef __ANDROID__
+    uint64_t budget_ns = (uint64_t)VKA_ENV("DM_VK_PRUNE_MS", 3) * 1000000ull, t_prune = 0;
+#else
     uint64_t budget_ns = (uint64_t)VKA_ENV("DM_VK_PRUNE_MS", 0) * 1000000ull, t_prune = 0;
+#endif
     if (!budget_ns) g_prune_more = 0;
     if (!vktl_prune_due(total_bytes, limit_bytes, vktl_target(limit_bytes, g_img_ws, &cfg, pressed), g_prune_more)) { g_prune_more = 0; return; }
     if (g_prune_dry == cur_frame) return;   // (dry: this frame had nothing to evict; a miss after it finds nothing new)
