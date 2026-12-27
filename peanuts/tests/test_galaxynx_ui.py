@@ -358,6 +358,16 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('DM_VK_PRUNE_MS", 3', tex_c)
         self.assertIn('vkWaitForFences', lsfg_c)
 
+        # On-device Dump Survey extractor (Switch 1 / Switch 2 metadata & RomFS tree)
+        survey_j = (LAUNCHER / 'DumpSurvey.java').read_text(encoding='utf-8')
+        self.assertIn('summarizeKeyNames(', survey_j)
+        self.assertIn('Native.listRomfs(', survey_j)
+        self.assertIn('LogProvider.SURVEY', survey_j)
+        jni_c = (REPO / 'dm/peanuts/import/nximport_jni.c').read_text(encoding='utf-8')
+        self.assertIn('Java_dev_peanuts_importer_Native_listRomfs', jni_c)
+        sys_scr = (NX_UI / 'NxSystemScreen.java').read_text(encoding='utf-8')
+        self.assertIn('host.openDumpSurvey()', sys_scr)
+
 
 if __name__ == '__main__':
     unittest.main()

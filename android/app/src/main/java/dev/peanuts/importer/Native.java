@@ -11,6 +11,7 @@ public final class Native {
     public static native int    writeNup(String out, String[] inputs, String baseTitleId, long update, String[] without, Progress cb);   // update: -1 every one, 0 none, else only this version; without: add-ons left out (dev.peanuts.build.FileChoice)
     public static native int    extractExefs(String outDir, String[] inputs, String baseTitleId, Progress cb); // direct NSP/XCI: extracts ExeFS + writes nsp-direct.tsv (zero RomFS copy)
     public static native byte[] readRomfsFile(String spec, String relPath, int maxBytes); // direct NSP/XCI: one-shot read for RomfsCheck
+    public static native String listRomfs(String spec, int maxEntries); // on-device survey: RomFS file tree + first 32 magic bytes (zero RomFS copy)
     public static native int    firmwareFonts(String firmwareDir, String outDir);     // writes <outDir>/standard.ttf and nintendo_ext.ttf
     public static native String lastError();
     public static native void   setThreads(int n);                                   // worker threads for writeNup (0 = online CPUs capped at 6)

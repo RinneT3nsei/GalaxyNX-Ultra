@@ -132,3 +132,133 @@ JNIEXPORT jbyteArray JNICALL Java_dev_peanuts_importer_Native_readRomfsFile(JNIE
     cfree(env, spec, s); cfree(env, relPath, p);
     return out;
 }
+
+typedef struct SurveyOut {
+    char *buf; size_t len, cap;
+    int bad, max_entries, listed, truncated, magics_left;
+    uint64_t files, dirs, total_bytes;
+} SurveyOut;
+
+static void sv_append(SurveyOut *o, const char *s, size_t n) {
+    if (o->bad || !n) return;
+    if (o->len + n + 1 > o->cap) {
+        size_t nc = o->cap ? o->cap * 2 : 16384;
+        while (nc < o->len + n + 1) nc *= 2;
+        if (nc > (8u << 20)) { o->truncated = 1; return; }
+        char *nb = realloc(o->buf, nc);
+        if (!nb) { o->bad = 1; return; }
+        o->buf = nb; o->cap = nc;
+    }
+    memcpy(o->buf + o->len, s, n);
+    o->len += n;
+    o->buf[o->len] = 0;
+}
+
+static int sv_want_magic(const char *path, size_t plen, uint64_t size) {
+    if (size == 0) return 0;
+    if (size >= (1ull << 20)) return 1;
+    static const char *const exts[] = { ".pak", ".ucas", ".utoc", ".nro", ".bnsh", ".bahs", ".bfres", ".bntx", ".zs", ".bk2", ".bin", ".nca", ".nsp", ".xci" };
+    for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+        size_t el = strlen(exts[i]);
+        if (plen >= el) {
+            int match = 1;
+            for (size_t k = 0; k < el; k++) {
+                char a = path[plen - el + k], b = exts[i][k];
+                if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+                if (a != b) { match = 0; break; }
+            }
+            if (match) return 1;
+        }
+    }
+    return 0;
+}
+
+static void sv_walk(NxRomfs *r, const NxRomfsEnt *ents, uint64_t cnt, const char *names, uint64_t npool,
+                    uint64_t idx, char *path, size_t plen, int depth, SurveyOut *o) {
+    if (o->bad || idx >= cnt || depth > 48) return;
+    const NxRomfsEnt *e = &ents[idx];
+    size_t old_plen = plen;
+    if (idx > 0) {
+        if (plen + 1 + e->name_len >= 1020) return;
+        path[plen++] = '/';
+        for (uint32_t k = 0; k < e->name_len && (uint64_t)e->name_off + k < npool; k++) {
+            unsigned char ch = (unsigned char)names[e->name_off + k];
+            path[plen++] = (ch >= 0x20 && ch < 0x7f && ch != '\t' && ch != '\n' && ch != '\r') ? (char)ch : '?';
+        }
+        path[plen] = 0;
+    }
+    if (e->is_dir) {
+        if (idx > 0) o->dirs++;
+        uint64_t nchild = e->size;
+        uint64_t first = e->first;
+        for (uint64_t i = 0; i < nchild && first + i < cnt; i++) {
+            sv_walk(r, ents, cnt, names, npool, first + i, path, plen, depth + 1, o);
+            if (o->bad) break;
+        }
+    } else {
+        o->files++;
+        o->total_bytes += e->size;
+        if (o->listed < o->max_entries) {
+            char hex[65]; hex[0] = 0;
+            if (o->magics_left > 0 && sv_want_magic(path, plen, e->size)) {
+                uint8_t hdr[32];
+                size_t want = e->size < 32 ? (size_t)e->size : 32;
+                int64_t got = nximport_romfs_read(r, idx, 0, hdr, want);
+                if (got > 0) {
+                    static const char hx[] = "0123456789abcdef";
+                    for (int64_t j = 0; j < got; j++) {
+                        hex[j * 2] = hx[hdr[j] >> 4];
+                        hex[j * 2 + 1] = hx[hdr[j] & 15];
+                    }
+                    hex[got * 2] = 0;
+                    o->magics_left--;
+                }
+            }
+            char line[1152];
+            int ln = snprintf(line, sizeof line, "%llu\t%s\t%s\n", (unsigned long long)e->size, hex, path);
+            if (ln > 0 && (size_t)ln < sizeof line) sv_append(o, line, (size_t)ln);
+            o->listed++;
+        } else {
+            o->truncated = 1;
+        }
+    }
+    path[old_plen] = 0;
+}
+
+JNIEXPORT jstring JNICALL Java_dev_peanuts_importer_Native_listRomfs(JNIEnv *env, jclass cls, jstring spec, jint maxEntries) {
+    (void)cls;
+    const char *s = cstr(env, spec);
+    if (!s) return NULL;
+    NxRomfs *r = nximport_romfs_open(s);
+    cfree(env, spec, s);
+    if (!r) return NULL;
+    uint64_t cnt = nximport_romfs_count(r), npool = 0;
+    const NxRomfsEnt *ents = nximport_romfs_entries(r);
+    const char *names = nximport_romfs_names(r, &npool);
+    jstring out = NULL;
+    if (ents && names && cnt > 0) {
+        SurveyOut o; memset(&o, 0, sizeof o);
+        o.max_entries = maxEntries > 0 ? (maxEntries > 8000 ? 8000 : maxEntries) : 4000;
+        o.magics_left = 96;
+        char path[1024]; path[0] = 0;
+        sv_walk(r, ents, cnt, names, npool, 0, path, 0, 0, &o);
+        if (!o.bad) {
+            char head[256];
+            int hl = snprintf(head, sizeof head, "#SUMMARY files=%llu dirs=%llu bytes=%llu listed=%d truncated=%d\n",
+                              (unsigned long long)o.files, (unsigned long long)o.dirs, (unsigned long long)o.total_bytes,
+                              o.listed, o.truncated);
+            size_t total = (size_t)hl + o.len;
+            char *full = malloc(total + 1);
+            if (full) {
+                memcpy(full, head, (size_t)hl);
+                if (o.len) memcpy(full + hl, o.buf, o.len);
+                full[total] = 0;
+                out = (*env)->NewStringUTF(env, full);
+                free(full);
+            }
+        }
+        free(o.buf);
+    }
+    nximport_romfs_close(r);
+    return out;
+}

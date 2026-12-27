@@ -420,7 +420,18 @@ final class NxMainBridge implements NxHostActions {
                     NxPeanutsLibrary.invalidateScanCache();
                     MAINTAINED_PACKS.clear();
                     a.refresh();
-                }));
+                }),
+                () -> runScannedSurvey(item));
+    }
+
+    private void runScannedSurvey(NxModels.GameItem item) {
+        List<File> files = NxPeanutsLibrary.filesForTitle(item.titleId);
+        if (files.isEmpty() && item.gameDir != null && !item.gameDir.isEmpty()) {
+            File f = new File(item.gameDir);
+            if (f.exists()) files.add(f);
+        }
+        if (files.isEmpty()) a.openDumpSurvey();
+        else DumpSurvey.run(a, files, item.titleId, item.name);
     }
 
     @Override public void importPackZip(String titleId, String name, Runnable onImported) {
@@ -440,7 +451,7 @@ final class NxMainBridge implements NxHostActions {
             if (item.canBuild) {
                 NxPeanutsLibrary.startBuild(a, item.titleId, false, a::openBuildsTab);
             } else {
-                NxPeanutsLibrary.openScannedDetails(a, item.titleId, a::openBuildsTab);
+                onOpenScannedFiles(item);
             }
             return;
         }
@@ -1156,6 +1167,7 @@ final class NxMainBridge implements NxHostActions {
     @Override public void openStorageCleanup() { StorageUi.dialog(a); }
     @Override public void pickProdKeys() { dev.peanuts.ui.LibrarySettings.pickKeys(a); }
     @Override public void pickFirmwareFolder() { dev.peanuts.ui.LibrarySettings.pickFirmwareSource(a); }
+    @Override public void openDumpSurvey() { a.openDumpSurvey(); }
     @Override public void shareNewestLog() { dev.peanuts.ui.BuildLogUi.shareLog(a, a::shareNewestRunLog); }
     @Override public void checkUpdates() { Updater.checkNow(a); }
     @Override public void openWiki() { a.openLink(MainActivity.WIKI_URL); }

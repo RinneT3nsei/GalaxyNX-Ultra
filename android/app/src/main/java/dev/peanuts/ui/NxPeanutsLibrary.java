@@ -537,12 +537,28 @@ public final class NxPeanutsLibrary {
         if (onStarted != null) onStarted.run();
     }
 
-    /** Shows detected Base / Update / DLC files for a scanned title and lets user import a pack, trigger Build, or manage folders. */
+    /** Returns all detected files (base, updates, DLCs) for a scanned title so on-device Survey can inspect them. */
+    public static List<File> filesForTitle(String titleId) {
+        List<File> out = new ArrayList<>();
+        if (titleId == null) return out;
+        LibraryScanner.Title t = CACHE.get(titleId.toUpperCase(Locale.ROOT));
+        if (t == null) return out;
+        if (t.base != null && t.base.file != null) out.add(t.base.file);
+        for (LibraryScanner.Source u : t.updates) if (u != null && u.file != null) out.add(u.file);
+        for (LibraryScanner.Source d : t.dlcs) if (d != null && d.file != null) out.add(d.file);
+        return out;
+    }
+
+    /** Shows detected Base / Update / DLC files for a scanned title and lets user import a pack, trigger Build, run Survey, or manage folders. */
     public static void openScannedDetails(Activity a, String titleId, Runnable onBuildStarted) {
-        openScannedDetails(a, titleId, onBuildStarted, null);
+        openScannedDetails(a, titleId, onBuildStarted, null, null);
     }
 
     public static void openScannedDetails(Activity a, String titleId, Runnable onBuildStarted, Runnable onImportPack) {
+        openScannedDetails(a, titleId, onBuildStarted, onImportPack, null);
+    }
+
+    public static void openScannedDetails(Activity a, String titleId, Runnable onBuildStarted, Runnable onImportPack, Runnable onSurvey) {
         if (titleId == null) return;
         LibraryScanner.Title t = CACHE.get(titleId.toUpperCase(Locale.ROOT));
         if (t == null) return;
@@ -576,11 +592,15 @@ public final class NxPeanutsLibrary {
         b.setMessage(sb.toString());
         if (t.status == LibraryScanner.Status.BUILD) {
             b.setPositiveButton("Собрать игру", (d, w) -> startBuild(a, titleId, false, onBuildStarted));
+        } else if (onSurvey != null && t.status == LibraryScanner.Status.NO_PROFILE) {
+            b.setPositiveButton("Снять данные (Survey)", (d, w) -> onSurvey.run());
         } else {
             b.setPositiveButton("OK", null);
         }
         if (onImportPack != null && t.status != LibraryScanner.Status.NO_PROFILE) {
             b.setNeutralButton("Импорт пака (.zip)", (d, w) -> onImportPack.run());
+        } else if (onSurvey != null && t.status != LibraryScanner.Status.NO_PROFILE) {
+            b.setNeutralButton("Анализ (Survey)", (d, w) -> onSurvey.run());
         } else {
             b.setNeutralButton("Папки игр и DLC", (d, w) -> openFoldersSheet(a));
         }

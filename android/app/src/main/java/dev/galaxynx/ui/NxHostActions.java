@@ -105,6 +105,7 @@ public interface NxHostActions {
     void openStorageCleanup();
     void pickProdKeys();
     void pickFirmwareFolder();
+    void openDumpSurvey();
     void shareNewestLog();
     void checkUpdates();
     void openWiki();

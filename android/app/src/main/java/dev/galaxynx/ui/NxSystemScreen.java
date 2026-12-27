@@ -73,6 +73,10 @@ public final class NxSystemScreen extends FrameLayout {
                 "Восстановить готовый пак до сборки игры", "Импорт",
                 v -> host.importPackZip(null, null, this::refresh)));
         files.addView(NxComponents.divider(c));
+        files.addView(NxComponents.actionRow(c, NxIcons.Glyph.LOG, "Анализ дампа игры (Survey)",
+                "Снять Title ID, Build ID, NPDM и RomFS для профиля (Switch 1 / 2)", "Анализ",
+                v -> host.openDumpSurvey()));
+        files.addView(NxComponents.divider(c));
         files.addView(NxComponents.actionRow(c, NxIcons.Glyph.SAVES, "Папки сейвов и паков",
                 "Пути сохранений на памяти телефона", null, v -> host.openFolders()));
         files.addView(NxComponents.divider(c));

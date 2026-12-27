@@ -44,7 +44,7 @@ import java.util.Locale;
  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
  */
 public final class MainActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6;
+    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_SURVEY_FILE = 7, PICK_SURVEY_DIR = 8;
     static final int PICK_DRIVER_CODE = PICK_DRIVER;
 
     private final List<Game> games = new ArrayList<>();
@@ -644,6 +644,37 @@ public final class MainActivity extends Activity {
      * The system file picker for a .nup; its document is turned into its /storage path (PathUtil.documentToPath), as a picked folder is. A document without such a path
      * (Recent, Downloads) is used where it is (PickedNup), so the picker asks for a lasting read permission too
      */
+    void openDumpSurvey() {
+        if (!Environment.isExternalStorageManager()) {
+            new dev.peanuts.ui.Sheet(this)
+                    .setTitle("Нужен доступ ко всем файлам")
+                    .setMessage("Чтобы проанализировать дамп игры, разрешите приложению доступ ко всем файлам.")
+                    .setPositiveButton("Открыть настройки", (d, w) -> openAccessSettings())
+                    .setNegativeButton("Отмена", null)
+                    .show();
+            return;
+        }
+        String[] opts = {
+                "Выбрать файл (.nsp / .xci / .nsz / .xcz / .nup)",
+                "Выбрать папку дампа (Switch 1 / Switch 2)"
+        };
+        new dev.peanuts.ui.Sheet(this)
+                .setTitle("Анализ дампа (Survey)")
+                .setItems(opts, (d, w) -> {
+                    d.dismiss();
+                    if (w == 0) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
+                        startActivityForResult(i, PICK_SURVEY_FILE);
+                    } else {
+                        pickFolder(PICK_SURVEY_DIR, "Выберите папку с дампом игры");
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
     private void pickNup() {
         dev.peanuts.ui.Toasts.makeText(this, "Pick your game's .nup or .nsp file", Toast.LENGTH_LONG).show();
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
@@ -668,6 +699,12 @@ public final class MainActivity extends Activity {
         if (SaveUi.documentResult(this, request, data.getData())) { refresh(); return; }
         if (CheatsUi.documentResult(this, request, data.getData())) { refresh(); return; }
         if (request == PICK_NUP_HERE) { nupHere(data.getData()); return; }
+        if (request == PICK_SURVEY_FILE) {
+            String p = PathUtil.documentToPath(data.getData());
+            if (p == null) { error("Этот файл недоступен по прямому пути (/storage): переместите его во внутреннюю память."); return; }
+            DumpSurvey.run(this, List.of(new File(p)), null, null);
+            return;
+        }
         if (request == PICK_NUP) {
             String p = PathUtil.documentToPath(data.getData());
             if (p == null) { nupHere(data.getData()); return; }
@@ -685,6 +722,7 @@ public final class MainActivity extends Activity {
         File dir = new File(path);
         if (Folders.activityResult(this, request, dir)) { refresh(); return; }
         if (PackUi.activityResult(this, request, dir)) { refresh(); return; }
+        if (request == PICK_SURVEY_DIR) { DumpSurvey.run(this, List.of(dir), null, null); return; }
         if (request == PICK_GAME) gamePicked(dir);
         else if (request == PICK_PACK && pendingGame != null) { pendingPackPick = dir; addWithPack(pendingGame, pendingId, dir); }
     }
