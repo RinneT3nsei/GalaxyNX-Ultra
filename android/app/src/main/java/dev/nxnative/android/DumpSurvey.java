@@ -204,10 +204,12 @@ final class DumpSurvey {
         String detectedName = nameHint != null ? nameHint : "";
         List<File> containerFiles = new ArrayList<>();
         List<File> nupFiles = new ArrayList<>();
+        java.util.Set<String> seenInputs = new java.util.HashSet<>();
         File dumpFolder = null;
 
         for (File f : inputs) {
             if (f == null || (!f.exists() && !Nup.picked(f))) continue;
+            if (!seenInputs.add(f.getAbsolutePath())) continue;
             if (f.isDirectory()) {
                 dumpFolder = f;
                 r.append("input_dir=").append(f.getName()).append('\n');

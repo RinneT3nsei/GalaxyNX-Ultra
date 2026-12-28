@@ -393,7 +393,7 @@ public final class ModImportUi {
 
     private static String inferUnrealProject(String titleId, String detectedProject) {
         if (detectedProject != null && !detectedProject.isBlank()) return detectedProject;
-        if (titleId != null && (titleId.equalsIgnoreCase("0100F7E00C70E000") || titleId.equalsIgnoreCase("0400F7E00C70E000"))) return "Phoenix";
+        if (titleId != null && (titleId.equalsIgnoreCase("0100F7E00C70E000") || titleId.equalsIgnoreCase("04009570209F8000"))) return "Phoenix";
         return "";
     }
 

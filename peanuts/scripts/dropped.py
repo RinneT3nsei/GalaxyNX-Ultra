@@ -11,6 +11,8 @@ from pathlib import Path
 import sys
 
 REPO = Path(__file__).resolve().parents[2]
+# GalaxyNX Ultra S24U experimental Switch 2 bring-up allowlist (not dropped in this fork)
+SWITCH2_ALLOW = ('04009570209F8000',)
 DROPPED = (   # (pattern, reason)
     ('dm/games/04*', 'Switch 2 game profiles (title IDs 04...): Peanuts Native supports Switch 1 games only (owner, 2026-11-26)'),
     ('dm/host/android/dkb_wide.c', 'Donkey Kong Bananza (Switch 2) aspect gates, OBS_DKB_WIDE'),
@@ -37,6 +39,9 @@ def dropped(path):
         try: p = p.resolve().relative_to(REPO)
         except ValueError: return False
     s = p.as_posix()
+    for tid in SWITCH2_ALLOW:
+        if s == f'dm/games/{tid}' or s.startswith(f'dm/games/{tid}/'):
+            return False
     return any(fnmatchcase(s, pat) for pat in patterns())
 
 

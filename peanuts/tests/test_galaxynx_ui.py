@@ -398,6 +398,16 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('host.openSmartModWizard()', sys_scr)
         self.assertIn('resolveLocalFile(', main_j)
 
+        # Hogwarts Legacy Switch 2 (04009570209F8000) bring-up profile & on-device self_split support
+        hl_s2 = (REPO / 'dm/games/04009570209F8000/game.tsv').read_text(encoding='utf-8')
+        self.assertIn('cc7a50d7be519b885f078bc748fbc5a2', hl_s2)
+        self.assertIn('dlss_standin\t1', hl_s2)
+        game_py = (REPO / 'dm/games/game.py').read_text(encoding='utf-8')
+        self.assertIn('DM_SELF_SPLIT_DIR', game_py)
+        pack_srv = (APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text(encoding='utf-8')
+        self.assertIn('isSelfSplitProfile(', pack_srv)
+        self.assertIn('DM_SELF_SPLIT_DIR', pack_srv)
+
 
 if __name__ == '__main__':
     unittest.main()

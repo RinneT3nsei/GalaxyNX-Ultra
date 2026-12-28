@@ -1,0 +1,47 @@
+# Game profile of Hogwarts Legacy (Nintendo Switch 2 Edition, base v0 = 1.0.0)
+# Format: see dm/games/README.md
+# GalaxyNX Ultra S24U experimental Switch 2 bring-up profile from on-device Dump Survey (04009570209F8000).
+# Avalanche Software / Warner Bros. Games, Unreal Engine 4.27 (Switch 2 / Ounce), NVN2 / Ampere sm_86, DLSS -> FSR3/GSR2 stand-in, Wwise sound, Bink 2 1080p movies (.bk2).
+
+# ---- Identity ----
+title_id	04009570209F8000
+program_id	04009570209F8000
+
+# ---- App ----
+name	Hogwarts Legacy (Switch 2)
+ipa	HogwartsLegacyS2.ipa
+app_category	public.app-category.games
+local_play	0
+# S24U (12 GB RAM): start in Handheld mode by default so memory stays safely below LMK
+screen_mode	low_ram
+# Switch 2 DLSS -> Snapdragon GSR 2 / FSR 3 stand-in (vka_dlss.c)
+dlss_standin	1
+
+# ---- Versions ----
+build	v0	1.0.0	main=cc7a50d7be519b885f078bc748fbc5a2	subsdk0=733ddba7e891fa4d3d3e1c2e994adb41	subsdk1=75818aaed9389047459eca904089d127	subsdk2=a2cf0a1465d286092a1c7ce0bfcc5d44
+package	v0
+android_builds	v0
+
+# ---- Files ----
+# ExeFS modules from on-device survey: all 64-bit LZ4 NSO0 (no ZBIC). subsdk1 (40.9 MB, 55 MB .data) carries NGX/DLSS runtime.
+modules	main subsdk0 subsdk1 subsdk2
+romfs_marker	Phoenix/Content/Paks/pakchunk0-Switch.pak
+zip_store	.bk2:.pak:.ucas:.utoc:.metallib
+
+# ---- Memory ----
+# 64 GB virtual alias region for UE4 engine reservation + 768 KiB NPDM sys_resource (0xc0000)
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0xc0000
+
+# ---- Input ----
+pad_layout	full
+
+# ---- Shader split (on-device self_split bring-up) ----
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Hogwarts Legacy Switch 2 shaders (self_split on-device bring-up)
+
+# S24U: UE4 FGPUSkinCache aligned read-only texel buffers viewed in place (DM_VK_TBUF_COPY overrides)
+tbuf_copy	off

@@ -1268,8 +1268,9 @@ public final class PackService extends Service {
                 selected = selection(j);
                 // a split without some of the profile's optional shaders (shader_optional.tsv, splitMatchesProfile): the key list is the map's (or the selection's) other
                 // keys, so vk_android_build.py with DMSH_VK_REQUIRE_ALL=1 neither stops on them nor passes a shader that did not build
-                List<String> absent = j.tryAnyway() || engine.simulated() ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());   // PEANUTS: j.version(): also the shaders only another listed version of the game has (ShaderLibs.otherVersionKeys)
-                if (absent == null && !j.tryAnyway() && !engine.simulated()) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(   // PEANUTS: translate all file-based shaders before internal runtime capture
+                boolean selfSplitShaders = isSelfSplitProfile(j);
+                List<String> absent = j.tryAnyway() || engine.simulated() || selfSplitShaders ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());   // PEANUTS: j.version(): also the shaders only another listed version of the game has (ShaderLibs.otherVersionKeys)
+                if (absent == null && !j.tryAnyway() && !engine.simulated() && !selfSplitShaders) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(   // PEANUTS: translate all file-based shaders before internal runtime capture
                         new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"), new File(split, "shader_map.tsv"));   // PEANUTS
                 if (absent != null) {
                     if (selected == null) selected = new java.util.ArrayList<>(new java.util.TreeSet<>(ShaderLibs.mapKeys(new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"))));
@@ -1389,9 +1390,11 @@ public final class PackService extends Service {
         // a profile with a selected set: the split keeps the code of only those shaders (and their pixel shaders), as the shaders step builds only them; a full
         // package of Pokopia held 4.3 GB and its scan ran out of memory (peanuts-docs/reference/memory.md, A shader split that keeps every shader's code in memory)
         PackEngine.setenv("DM_SPLIT_SELECTED", s.equals("split") && selection(j) != null ? "1" : "0");
+        boolean selfSplit = isSelfSplitProfile(j);
         // the split reads only the files the profile's shader_map.tsv names when the dump's build is the profile's, and keeps that result only when its tables are the
         // profile's; otherwise it scans every file (peanuts-docs/development/android/SHADERS.md, Targeted split)
-        PackEngine.setenv("DM_SPLIT_TARGETED", "1");
+        PackEngine.setenv("DM_SPLIT_TARGETED", selfSplit ? "0" : "1");
+        PackEngine.setenv("DM_SELF_SPLIT_DIR", selfSplit ? split.getPath() : "");
         // PEANUTS: an Unreal game's shader code archives are decoded by the split itself (ue_ondevice.py; the Mac's NSP script did it before the split): into the app's own storage,
         // Oodle-compressed shaders by the game's own decoder in this title's host library, loaded by a worker process (the probe on the Thor: Octopath Traveler 0, main+0x4f77e10)
         PackEngine.setenv("DM_UE_DECODE", j.ueShaders(this).getPath());
@@ -1417,7 +1420,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DM_NX_KEYS", nxKeys.isFile() ? nxKeys.getPath() : "");
         if (nxKeys.isFile()) dev.peanuts.build.NspDirect.setKeysPath(nxKeys.getPath());
         // PEANUTS end
-        PackEngine.setenv("DM_SPLIT_DIRECT", "1");   // a targeted file whose map sources name their containers (#BNSH@ / #BAHS@ / #IDRK@ offsets) is read at those containers only, not whole // PEANUTS
+        PackEngine.setenv("DM_SPLIT_DIRECT", selfSplit ? "0" : "1");   // a targeted file whose map sources name their containers (#BNSH@ / #BAHS@ / #IDRK@ offsets) is read at those containers only, not whole // PEANUTS
         PackEngine.setenv("DM_PACKER_COMMIT", BuildConfig.NX_COMMIT);   // pack.tsv's packer: no repository on the phone to ask
         PackEngine.setenv("NX_PACK_WORK", od.getPath());
         PackEngine.setenv("NX_PACK_VERSION", v);
@@ -1443,12 +1446,12 @@ public final class PackService extends Service {
         PackEngine.setenv("PN_REUSE_DIR", new File(getNoBackupFilesDir(), "reuse/" + j.titleId()).getPath());   // PEANUTS: the records of shader_reuse.py and rewrite_reuse.py (and the profile copy), kept across jobs (issue #120)
         PackEngine.setenv("XLATE", "libdmsh_xlate.so");
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
-        // a library without every shader is a failed step, never a finished one; with Try anyway (the player's choice, warned that parts may not show) it is written
-        PackEngine.setenv("DMSH_VK_REQUIRE_ALL", j.tryAnyway() ? "0" : "1");
+        // a library without every shader is a failed step, never a finished one; with Try anyway or self_split bring-up it is written and failures are logged
+        PackEngine.setenv("DMSH_VK_REQUIRE_ALL", (j.tryAnyway() || selfSplit) ? "0" : "1");
         PackEngine.setenv("DMSH_VK_SKIP_VAL", "1");   // S24U: skip redundant on-device spirv-val CPU pass (2x faster shader stage, identical SPIR-V output)
         PackEngine.setenv("DMSH_VK_ZSTD_LEVEL", "1");   // S24U: fast zstd level 1 (~2-3x faster compression of 3 GB SPIR-V for ~4% larger .lib, identical runtime decompress speed)
         Profile prof = Profile.of(j.titleId());
-        int vkBatch = prof != null && prof.shaderTotal >= 4000 ? 256 : (prof != null && prof.shaderTotal >= 1000 ? 128 : 64);
+        int vkBatch = (selfSplit || (prof != null && prof.shaderTotal >= 4000)) ? 256 : (prof != null && prof.shaderTotal >= 1000 ? 128 : 64);
         PackEngine.setenv("DMSH_VK_BATCH", String.valueOf(vkBatch));   // S24U: fewer IPC chunks on huge shader sets (e.g. Hogwarts 65k)
         PackEngine.setenv("DMSH_VK_XLATE_J", String.valueOf(Math.min(mem.xlate, 6)));   // S24U: use all 6 fast cores (1x X4 + 5x A720)
         //       // two translator calls at once: more threads of one process add little on the phone (android/ONDEVICE.md, The translator on the phone); the env file below can change it
@@ -1574,8 +1577,20 @@ public final class PackService extends Service {
         return out;
     }
 
+    /** True for experimental bring-up profiles (e.g. Switch 2 self_split) that ship without a pre-baked shader_map.tsv and discover shaders directly on the phone. */
+    private boolean isSelfSplitProfile(Job j) {
+        if (engine.simulated()) return false;
+        try {
+            File profDir = new File(PackNative.repo(), "dm/games/" + j.titleId());
+            File want = new File(profDir, "shader_map.tsv");
+            return !want.isFile() && !ShaderLibs.noNvnShaders(profDir);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private String splitMatchesProfile(Job j, File split) {
-        if (engine.simulated()) return null;
+        if (engine.simulated() || isSelfSplitProfile(j)) return null;
         File have = new File(split, "shader_map.tsv");
         try {
             File want = new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv");

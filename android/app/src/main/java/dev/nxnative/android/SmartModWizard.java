@@ -279,7 +279,7 @@ final class SmartModWizard {
         if (g == null) return false;
         for (String p : projs) {
             if ("Phoenix".equalsIgnoreCase(p)
-                    && ((g.titleId != null && (g.titleId.equalsIgnoreCase("0100F7E00C70E000") || g.titleId.equalsIgnoreCase("0400F7E00C70E000")))
+                    && ((g.titleId != null && (g.titleId.equalsIgnoreCase("0100F7E00C70E000") || g.titleId.equalsIgnoreCase("04009570209F8000")))
                     || (g.name != null && g.name.toLowerCase(Locale.ROOT).contains("hogwarts")))) {
                 return true;
             }

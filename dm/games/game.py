@@ -41,7 +41,15 @@ class Game:
 
     def words(self, key, default=None): return self.get(key, default).split()
     def int(self, key): return int(self.get(key), 0)
-    def table(self, name): return self.dir / name
+    def table(self, name):
+        p = self.dir / name
+        if not p.exists():
+            ss = os.environ.get('DM_SELF_SPLIT_DIR', '')
+            if ss:
+                alt = Path(ss) / name
+                if alt.exists():
+                    return alt
+        return p
 
     @property
     def title_id(self): return int(self.get('title_id'), 16)
