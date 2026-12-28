@@ -326,7 +326,7 @@ class GalaxyNxUiTest(unittest.TestCase):
         pe_j = (APP / 'ondevice/java/dev/nxnative/android/PackEngine.java').read_text(encoding='utf-8')
         self.assertIn('BufferedInputStream', pe_j)
         csproj = (REPO / 'dm/gfx/tools/dmsh_xlate_android/dmsh_xlate_android.csproj').read_text(encoding='utf-8')
-        self.assertIn('<OptimizationPreference>Speed</OptimizationPreference>', csproj)
+        self.assertNotIn('<OptimizationPreference>Speed</OptimizationPreference>', csproj)
 
         # Phase 3: Android leak fixes, async builds polling, KB-bounded cover cache, updater & branding
         main_j = (LAUNCHER / 'MainActivity.java').read_text(encoding='utf-8')
