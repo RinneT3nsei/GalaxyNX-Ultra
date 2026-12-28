@@ -420,6 +420,12 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('PREWARM = ".prewarm.zip"', log_prov)
         hub_j = (NX_UI / 'NxGameHub.java').read_text(encoding='utf-8')
         self.assertIn('host.shareGamePrewarm(game)', hub_j)
+        hle_codec_c = (REPO / 'dm/host/hle_codec.c').read_text(encoding='utf-8')
+        self.assertIn('GetHardwareOpusDecoderManagerUsingIoBufferCount', hle_codec_c)
+        self.assertIn('opus_mgr_dec_rate(', hle_codec_c)
+        hle_nvn_c = (REPO / 'dm/gfx/nvn/hle_nvn.c').read_text(encoding='utf-8')
+        self.assertIn('nvnDlssParametersGetInputSubrectangleSize', hle_nvn_c)
+        self.assertIn('app_pool\t0x180000000', hl_s2)
 
 
 if __name__ == '__main__':

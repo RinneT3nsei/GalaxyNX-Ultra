@@ -33,7 +33,8 @@ zip_store	.bk2:.pak:.ucas:.utoc:.metallib
 mem_reserve	0x1028000000
 mem_alias	0x1000000000
 mem_stack	0x10000000
-app_pool	0xCD500000
+# S24U (12 GB RAM): 6 GB Switch 2 guest pool prevents UE4 Switch 2 OOM past 3.21 GB while keeping headroom for Vulkan + Android
+app_pool	0x180000000
 sys_resource	0xc0000
 
 # ---- Input ----
@@ -45,3 +46,6 @@ shader_note	Hogwarts Legacy Switch 2 shaders (self_split on-device bring-up)
 
 # S24U: UE4 FGPUSkinCache aligned read-only texel buffers viewed in place (DM_VK_TBUF_COPY overrides)
 tbuf_copy	off
+# S24U: present-only frame rate caps (30 / 40 / 60 FPS selectable in Game Settings, Game owned default)
+fps_limit_present	1
+fps_owned_default	1

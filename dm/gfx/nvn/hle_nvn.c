@@ -3363,7 +3363,7 @@ NVN_NOPROTO(nvnCommandBufferSetZCullZF32CompressionEnable, void, NVNcommandBuffe
 // its getters. The network's texture IDs and storage are the driver's own needs, which the scaler does not have, so they are taken and dropped
 typedef struct { int32_t w, h, method, preset; uint32_t flags; } dlss_builder_t;
 typedef dlss_builder_t dlss_net_t;   // the network keeps what it was built with: the game gives it 0x800 bytes
-typedef struct { const NVNtexture *tex[DLSS_TEXTURES]; int32_t iw, ih, base[DLSS_TEXTURES][2]; float mv[2], jitter[2], pre_exposure; uint32_t reset; } dlss_params_t;
+typedef struct { const NVNtexture *tex[DLSS_TEXTURES]; int32_t iw, ih, base[DLSS_TEXTURES][2], eval_idx; float mv[2], jitter[2], pre_exposure; uint32_t reset; } dlss_params_t;
 static inline int dlss_ceil_div(int v, int d) { return (v + d - 1) / d; }
 // The output is this many times the input, by the builder's method (read from the game's choice at main+0x1913c24: output / input of 2 and under is 0, 3 is 1, 1 is 2)
 static int dlss_factor(int method) { return method == 1 ? 3 : method == 2 ? 1 : 2; }
@@ -3421,7 +3421,22 @@ NVN_NOPROTO(nvnDlssParametersSetMotionVectorScale, void, dlss_params_t *p, float
 NVN_NOPROTO(nvnDlssParametersSetJitterOffset, void, dlss_params_t *p, float x, float y) { p->jitter[0] = x; p->jitter[1] = y; }
 NVN_NOPROTO(nvnDlssParametersSetPreExposure, void, dlss_params_t *p, float e) { p->pre_exposure = e; }
 NVN_NOPROTO(nvnDlssParametersSetHistoryReset, void, dlss_params_t *p, uint32_t on) { p->reset = on & 0xff; }   // an NVNboolean: only its low 8 bits are the guest's
-NVN_NOPROTO(nvnDlssParametersSetEvaluationIndex, void, dlss_params_t *p, int i) { (void)p; (void)i; }   // which of the network's frames in flight: the replay runs them in order
+NVN_NOPROTO(nvnDlssParametersSetEvaluationIndex, void, dlss_params_t *p, int i) { p->eval_idx = i; }   // which of the network's frames in flight: the replay runs them in order
+NVN_NOPROTO(nvnDlssParametersGetInputSubrectangleSize, void, const dlss_params_t *p, int *w, int *h) { if (w) *w = p->iw; if (h) *h = p->ih; }
+NVN_NOPROTO(nvnDlssParametersGetInputColorSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) { if (x) *x = p->base[DLSS_COLOR][0]; if (y) *y = p->base[DLSS_COLOR][1]; }
+NVN_NOPROTO(nvnDlssParametersGetDepthSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) { if (x) *x = p->base[DLSS_DEPTH][0]; if (y) *y = p->base[DLSS_DEPTH][1]; }
+NVN_NOPROTO(nvnDlssParametersGetMotionVectorSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) { if (x) *x = p->base[DLSS_MOTION][0]; if (y) *y = p->base[DLSS_MOTION][1]; }
+NVN_NOPROTO(nvnDlssParametersGetOutputSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) { if (x) *x = p->base[DLSS_OUTPUT][0]; if (y) *y = p->base[DLSS_OUTPUT][1]; }
+NVN_NOPROTO(nvnDlssParametersGetBiasCurrentColorSubrectangleBase, void, const dlss_params_t *p, int *x, int *y) { if (x) *x = p->base[DLSS_BIAS][0]; if (y) *y = p->base[DLSS_BIAS][1]; }
+NVN_NOPROTO(nvnDlssParametersGetMotionVectorScale, void, const dlss_params_t *p, float *x, float *y) { if (x) *x = p->mv[0]; if (y) *y = p->mv[1]; }
+NVN_NOPROTO(nvnDlssParametersGetJitterOffset, void, const dlss_params_t *p, float *x, float *y) { if (x) *x = p->jitter[0]; if (y) *y = p->jitter[1]; }
+NVN_NOPROTO(nvnDlssParametersGetPreExposure, float, const dlss_params_t *p) { return p->pre_exposure; }
+NVN_NOPROTO(nvnDlssParametersGetHistoryReset, NVNboolean, const dlss_params_t *p) { return (NVNboolean)(p->reset != 0); }
+NVN_NOPROTO(nvnDlssParametersGetEvaluationIndex, int, const dlss_params_t *p) { return p->eval_idx; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayDebugLayer, void, dlss_params_t *p, int v) { (void)p; (void)v; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayFullScreen, void, dlss_params_t *p, NVNboolean v) { (void)p; (void)v; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayJitterDebug, void, dlss_params_t *p, NVNboolean v) { (void)p; (void)v; }
+NVN_NOPROTO(nvnDlssParametersSetOverlayShowNans, void, dlss_params_t *p, NVNboolean v) { (void)p; (void)v; }
 NVN_NOPROTO(nvnCommandBufferEvaluateDlss, void, NVNcommandBuffer *c, const dlss_net_t *n, const dlss_params_t *p) {
     p_dlss *o = REC_SNAP(c, OP_DLSS, p_dlss, DLSS_TEXTURES);
     for (int k = 0; k < DLSS_TEXTURES; k++) {

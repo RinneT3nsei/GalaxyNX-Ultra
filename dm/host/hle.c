@@ -101,7 +101,10 @@ int hle_implements(const char *name) {
     return hle_find(name) != NULL;
 }
 
-void stubs_report(void) { LOG("stubs=%u", g_nstub); }
+void stubs_report(void) {
+    LOG("stubs=%u", g_nstub);
+    for (unsigned i = 0; i < g_nstub && i < 32; i++) LOG("stub[%u]: %s", i, g_stub_name[i]);
+}
 
 // ---------- Host gate dispatch ----------
 // The rewriter replaces every svc #n / mrs cntpct with a call to dm_gate; here we remember, by gate block return point (absolute address), what it originally was.
