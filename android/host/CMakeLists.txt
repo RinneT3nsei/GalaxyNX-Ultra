@@ -64,7 +64,7 @@ if(NX_GLSLC)
   set(DLSS_SPV_DEPS ${GSR2_SPV_H} ${FSR_SPV_H})
   set(DLSS_SPV_DEF NX_GEN_DLSS_SPV=1)
 else()
-  message(WARNING "NX_GLSLC not found in NDK shader-tools: falling back to committed SPIR-V headers")
+  message(FATAL_ERROR "NX_GLSLC not found in NDK shader-tools (${ANDROID_NDK}/shader-tools): cannot compile updated GSR2/FSR1 GLSL shaders")
 endif()
 
 # Native ELF arm64 assembly sources

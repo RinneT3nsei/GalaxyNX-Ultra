@@ -219,17 +219,17 @@ int main(int argc, char **argv) {
         feed_frames(161, 230, 15.0, 2.0, 16.5, &fl);
         assert(fl == 100);
     } else if (!strcmp(sc, "thermal_guard_releases_and_recovers")) {
-        // 19. GalaxyNX S24U thermal guard: releases 100% KGSL floor at thermal >= 2 and re-enables at <= 1.
+        // 19. GalaxyNX S24U thermal guard: releases 100% KGSL floor at thermal >= 1 and re-enables at 0.
         g_thermal = 0;
         feed_frames(1, 80, 18.5, 15.5, 18.5, &fl);
         assert(fl == 100);
-        g_thermal = 2;
+        g_thermal = 1;
         feed_frames(81, 100, 18.5, 15.5, 18.5, &fl);
         assert(fl == 0);
-        g_thermal = 3;
+        g_thermal = 2;
         feed_frames(101, 130, 20.0, 16.0, 20.0, &fl);
         assert(fl == 0);
-        g_thermal = 1;
+        g_thermal = 0;
         feed_frames(131, 170, 19.0, 15.5, 19.0, &fl);
         assert(fl == 100);
     } else {
