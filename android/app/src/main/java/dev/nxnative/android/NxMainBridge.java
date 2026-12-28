@@ -789,6 +789,56 @@ final class NxMainBridge implements NxHostActions {
         MAINTAINED_PACKS.clear();
         PackUi.importPick(a, findGame(item));
     }
+
+    @Override public void shareGamePrewarm(NxModels.GameItem item) {
+        final String id = item.titleId.toUpperCase(Locale.ROOT);
+        final String gameName = item.name;
+        new Thread(() -> {
+            File tempDir = new File(a.getExternalFilesDir(null), "temp/" + id);
+            String[] names = { "vk_pipelines.keys", "vk_pipelines.keys.programs2", "vk_pipelines.keys.hot" };
+            List<File> found = new ArrayList<>();
+            for (String n : names) {
+                File f = new File(tempDir, n);
+                if (f.isFile() && f.length() > 0) found.add(f);
+            }
+            if (found.isEmpty()) {
+                UI.post(() -> Toast.makeText(a, "Список пайплайнов ещё пуст — сначала запустите игру", Toast.LENGTH_LONG).show());
+                return;
+            }
+            String ts = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date());
+            File outZip = new File(LogProvider.dir(a), "prewarm-" + id + "-" + ts + LogProvider.PREWARM);
+            byte[] buf = new byte[65536];
+            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(outZip)))) {
+                for (File f : found) {
+                    zos.putNextEntry(new java.util.zip.ZipEntry(f.getName()));
+                    try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+                        for (int n; (n = in.read(buf)) > 0; ) zos.write(buf, 0, n);
+                    }
+                    zos.closeEntry();
+                }
+            } catch (IOException e) {
+                try { outZip.delete(); } catch (Throwable ignored) {}
+                UI.post(() -> Toast.makeText(a, "Не удалось упаковать пайплайны: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                return;
+            }
+            LogProvider.pruneReports(a, 25);
+            android.net.Uri uri = LogProvider.uri(outZip);
+            UI.post(() -> {
+                if (a.isFinishing() || a.isDestroyed()) return;
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("application/zip");
+                share.putExtra(Intent.EXTRA_STREAM, uri);
+                share.putExtra(Intent.EXTRA_SUBJECT, "Prewarm pipelines · " + gameName + " (" + id + ")");
+                share.setClipData(android.content.ClipData.newRawUri(outZip.getName(), uri));
+                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    a.startActivity(Intent.createChooser(share, "Поделиться пайплайнами · " + gameName));
+                } catch (RuntimeException e) {
+                    Toast.makeText(a, "Нет приложения для отправки: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }, "galaxynx-prewarm-share").start();
+    }
     @Override public void pinGameShortcut(NxModels.GameItem item) { Shortcuts.pin(a, findGame(item)); }
 
     @Override public void openGameMods(NxModels.GameItem item) {

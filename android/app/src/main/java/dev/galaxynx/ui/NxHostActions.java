@@ -56,6 +56,7 @@ public interface NxHostActions {
     void openGameFolders(NxModels.GameItem item);
     void exportGamePack(NxModels.GameItem item);
     void importGamePack(NxModels.GameItem item);
+    void shareGamePrewarm(NxModels.GameItem item);
     void pinGameShortcut(NxModels.GameItem item);
     void openGameMods(NxModels.GameItem item);
     void openGameCheats(NxModels.GameItem item);

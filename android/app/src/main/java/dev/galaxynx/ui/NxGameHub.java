@@ -261,6 +261,10 @@ public final class NxGameHub extends FrameLayout {
         packCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.ADD, "Импортировать пак (.zip)", "Установить готовый кэш из файла или папки", null,
                 v -> host.importGamePack(game)));
         packCard.addView(NxComponents.divider(c));
+        packCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.LOG, "Поделиться пайплайнами (.zip)",
+                "Отправить vk_pipelines.keys и .programs2 в Telegram для предпрогрева", "Поделиться",
+                v -> host.shareGamePrewarm(game)));
+        packCard.addView(NxComponents.divider(c));
         packCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.LIBRARY, "Папки игры, пака и сейвов", "Настроить пути на накопителе", null,
                 v -> host.openGameFolders(game)));
         if (cfg.canPinShortcut) {

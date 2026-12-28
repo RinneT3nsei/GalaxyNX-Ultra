@@ -21,6 +21,8 @@ public final class LogProvider extends ContentProvider {
     static final String DIGEST = ".digest.txt";
     /** The suffix of an on-device dump survey report (survey-<id>-<ts>.survey.txt) */
     static final String SURVEY = ".survey.txt";
+    /** The suffix of an exported pipeline prewarm bundle (prewarm-<id>-<ts>.prewarm.zip) */
+    static final String PREWARM = ".prewarm.zip";
 
     static File dir(Context c) {
         File d = new File(c.getExternalFilesDir(null), "logs");
@@ -43,7 +45,7 @@ public final class LogProvider extends ContentProvider {
     /** Keeps at most {@code keepMax} newest generated reports (.survey.txt and .digest.txt) so logs/ never bloats. */
     static void pruneReports(Context c, int keepMax) {
         if (c == null || keepMax <= 0) return;
-        File[] list = dir(c).listFiles((d, n) -> n.endsWith(SURVEY) || n.endsWith(DIGEST));
+        File[] list = dir(c).listFiles((d, n) -> n.endsWith(SURVEY) || n.endsWith(DIGEST) || n.endsWith(PREWARM));
         if (list == null || list.length <= keepMax) return;
         Arrays.sort(list, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
         for (int i = keepMax; i < list.length; i++) {
@@ -53,7 +55,7 @@ public final class LogProvider extends ContentProvider {
 
     private File file(Uri uri) throws FileNotFoundException {
         String n = uri.getLastPathSegment();
-        if (n == null || n.contains("/") || !(n.endsWith(".log") || n.endsWith(DIGEST) || n.endsWith(SURVEY))) throw new FileNotFoundException(String.valueOf(uri));
+        if (n == null || n.contains("/") || !(n.endsWith(".log") || n.endsWith(DIGEST) || n.endsWith(SURVEY) || n.endsWith(PREWARM))) throw new FileNotFoundException(String.valueOf(uri));
         File f = new File(dir(getContext()), n);
         if (!f.isFile()) throw new FileNotFoundException(f.getPath());
         return f;
@@ -74,7 +76,10 @@ public final class LogProvider extends ContentProvider {
         return c;
     }
 
-    @Override public String getType(Uri uri) { return "text/plain"; }
+    @Override public String getType(Uri uri) {
+        String n = uri == null ? null : uri.getLastPathSegment();
+        return n != null && n.endsWith(".zip") ? "application/zip" : "text/plain";
+    }
     @Override public Uri insert(Uri uri, ContentValues v) { throw new UnsupportedOperationException(); }
     @Override public int delete(Uri uri, String s, String[] a) { throw new UnsupportedOperationException(); }
     @Override public int update(Uri uri, ContentValues v, String s, String[] a) { throw new UnsupportedOperationException(); }
