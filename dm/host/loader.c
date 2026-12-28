@@ -463,7 +463,14 @@ static uint64_t bind_sym(module_t *m, const Elf64_Sym *s, int *other, int *weak0
     // Octopath Traveler 0's main imports the thread_local init function _ZTHN13LowLevelTasks5FTask10ActiveTaskE weakly; a named stub made it look defined and the game called it
     const char *nm = m->strtab + s->st_name;
     *weak0 = !v && !s->st_shndx && ELF64_ST_BIND(s->st_info) == STB_WEAK && !loaded_sym(nm) && !hle_implements(nm);
-    if (!v && !*weak0) v = resolve_sym(m, nm);
+    if (!v && !*weak0) {
+        v = resolve_sym(m, nm);
+        if (!s->st_shndx && !dm_is_sdk_module(m) && !strncmp(nm, "_ZN2nn5audio", 12)
+                && (strstr(nm, "OutputStream") || strstr(nm, "VirtualOutput") || strstr(nm, "InputStream") || strstr(nm, "VirtualInput"))) {
+            static int nlog;
+            if (nlog++ < 32) LOG("[audio] unhooked nn::audio stream import in %s: %s", m->name, nm);
+        }
+    }
     return v;
 }
 

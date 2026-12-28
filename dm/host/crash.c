@@ -82,10 +82,31 @@ static void *watchdog_main(void *arg) {
     }
     return NULL;
 }
+static uint64_t strip_pac(uint64_t a) { return (a >> 48) ? (a & 0x0000ffffffffffffULL) : a; }
+
+static void crash_sym_print(const char *tag, uint64_t a) {
+    module_t *m = module_of((void *)a);
+    if (!m && (a >> 48)) { a = strip_pac(a); m = module_of((void *)a); }
+    if (!m || !m->symtab || !m->strtab || !m->nsym) return;
+    uint64_t rel = a - (uint64_t)m->base, best_v = 0;
+    const char *best_n = NULL;
+    for (unsigned k = 1; k < m->nsym; k++) {
+        const Elf64_Sym *s = &m->symtab[k];
+        if (!s->st_shndx || s->st_value > rel || s->st_value < best_v) continue;
+        unsigned type = s->st_info & 0xf;   // 0 = STT_NOTYPE, 2 = STT_FUNC
+        if (type != 2 && type != 0) continue;
+        const char *nm = m->strtab + s->st_name;
+        if (!nm[0]) continue;
+        best_v = s->st_value; best_n = nm;
+    }
+    if (best_n) fprintf(stderr, " %s=%s+%#llx(%s+%#llx)", tag, m->name, (unsigned long long)rel, best_n, (unsigned long long)(rel - best_v));
+}
+
 void crash_off(const char *tag, uint64_t a) {   // Also used by diag.c
 #define off crash_off
 
     module_t *m = module_of((void *)a);
+    if (!m && (a >> 48)) { uint64_t p = strip_pac(a); module_t *mp = module_of((void *)p); if (mp) { m = mp; a = p; } }
     Dl_info di;
     if (m) fprintf(stderr, " %s%s%s+%#llx", tag, *tag ? "=" : "", m->name, a - (uint64_t)m->base);
     else if (dladdr((void *)a, &di) && di.dli_sname) fprintf(stderr, " %s%s%s+%#lx", tag, *tag ? "=" : "", di.dli_sname, (unsigned long)(a - (uint64_t)di.dli_saddr));
@@ -209,6 +230,7 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
     fprintf(stderr, "[dm] CRASH sig=%d", sig);
     off("addr", (uint64_t)si->si_addr); off("pc", PLAT_UC_PC(uc)); off("lr", PLAT_UC_LR(uc));
     fprintf(stderr, " sp=%#llx\n", (unsigned long long)PLAT_UC_SP(uc));
+    fprintf(stderr, "[dm] crash sym:"); crash_sym_print("pc", PLAT_UC_PC(uc)); crash_sym_print("lr", PLAT_UC_LR(uc)); fprintf(stderr, "\n");
     for (int i = 0; i < 29; i++) fprintf(stderr, "x%d=%#llx%s", i, (unsigned long long)PLAT_UC_X(uc, i), i % 6 == 5 ? "\n" : " ");
     fprintf(stderr, "\n");
     crash_fault_where(sig, si, (sig == SIGSEGV || sig == SIGBUS) ? (int)((PLAT_UC_ESR(uc) >> 6) & 1) : 0);

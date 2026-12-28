@@ -643,13 +643,19 @@ HLE_FORCE("_ZN2nn5audio20GetAudioInSampleRateEPKNS0_7AudioInE", "recording sampl
 HLE_FORCE("_ZN2nn5audio22GetAudioInChannelCountEPKNS0_7AudioInE", "recording channel count", int, h_ai_Ch, const void *g) { (void)g; return 2; }
 HLE_FORCE("_ZN2nn5audio22GetAudioInSampleFormatEPKNS0_7AudioInE", "recording sample format", int, h_ai_Fmt, const void *g) { (void)g; return FMT_PCM16; }
 
-// ---------- SDK 21's OutputStream (Xenoblade Chronicles 2's Switch 2 Edition, SDK 21.4.4) ----------
+// ---------- SDK 21's OutputStream (Xenoblade Chronicles 2's Switch 2 Edition, SDK 21.4.4; Hogwarts Legacy Switch 2, SDK 20.5.7) ----------
 enum { OS_NONE = 0, OS_STOPPED = 1, OS_STARTED = 2, OS_FLOAT = 5, OS_PCM16 = 2 };
-typedef struct { uint8_t key[64]; pthread_mutex_t m; int ch, fmt, cap, queued, nblk, state; } ostream;   // key: the AudioOut's object (au_info writes its first 16 bytes)
+typedef struct { int32_t format, channels, rate; } os_format;   // nn::audio::StreamFormat, 12 bytes: returned in registers
+typedef struct { uint8_t key[64]; pthread_mutex_t m; int ch, fmt, cap, queued, nblk, state, thresh; float gain; int64_t played; } ostream;   // key: the AudioOut's object (au_info writes its first 16 bytes)
 typedef struct { gbuf b; int frames; int16_t pcm[]; } oblock;
 static ostream *os_of(const void *g) { ostream *o = objmap_get(g); if (!o) die("OutputStream %p was not opened by the host", g); return o; }
 static void os_reclaim(ostream *o) {   // under o->m: the blocks the output played
-    gbuf *b; while ((b = h_au_Released(o->key))) { oblock *k = (oblock *)b; o->queued -= k->frames; o->nblk--; free(k); }
+    gbuf *b; while ((b = h_au_Released(o->key))) { oblock *k = (oblock *)b; o->queued -= k->frames; o->played += k->frames; o->nblk--; free(k); }
+}
+HLE_FORCE("_ZN2nn5audio24ListVirtualOutputDevicesEPNS0_15AudioDeviceNameEi", "connect to auddmg:u; the host has one output: its name", int, h_os_List, char *names, int n) {
+    if (!names || n <= 0) return 0;
+    memset(names, 0, 0x100); memcpy(names, "AudioVirtualOutput", sizeof "AudioVirtualOutput");
+    return 1;
 }
 HLE_FORCE("_ZN2nn5audio29GetDefaultVirtualOutputDeviceEPNS0_15AudioDeviceNameE", "connect to auddmg:u; the host has one output: its name", void, h_os_DefaultDev, char *name) {
     memset(name, 0, 0x100); memcpy(name, "AudioVirtualOutput", sizeof "AudioVirtualOutput");
@@ -661,13 +667,13 @@ HLE_FORCE("_ZN2nn5audio32GetVirtualOutputDevicePropertiesEPNS0_23VirtualDevicePr
     memcpy(props, dev, 0x100);
     return RES_OK;
 }
-static Result os_open(void *g, void *ev, const int32_t *fmt, int frames, void *lr) {
+static Result os_open(void *g, void *ev, const int32_t *fmt, int frames, int threshold, void *lr) {
     int f = fmt[0], ch = fmt[1], rate = fmt[2];
     if (f != OS_FLOAT && f != OS_PCM16) { LOG("[RED] OutputStream sample format %d: not supported, the open fails", f); return RES_FAIL; }
     if (rate && rate != RATE) { LOG("[RED] OutputStream sample rate %d: not supported (48 kHz only), the open fails", rate); return RES_FAIL; }
     if (ch <= 0 || frames <= 0) return RES_FAIL;
     ostream *o = calloc(1, sizeof *o); if (!o) die("OutputStream calloc");
-    pthread_mutex_init(&o->m, NULL); o->ch = ch; o->fmt = f; o->cap = frames; o->state = OS_STOPPED;
+    pthread_mutex_init(&o->m, NULL); o->ch = ch; o->fmt = f; o->cap = frames; o->thresh = threshold > 0 ? threshold : frames / 2; o->gain = 1.0f; o->state = OS_STOPPED;
     uint8_t param[8] = {0}; *(int32_t *)param = RATE; *(uint16_t *)(param + 4) = (uint16_t)ch;
     Result r = au_open_at(o->key, ev, "OutputStream", param, lr);
     if (r) { free(o); return r; }
@@ -676,19 +682,24 @@ static Result os_open(void *g, void *ev, const int32_t *fmt, int frames, void *l
 }
 HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPNS_2os11SystemEventEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEiiNS_4util10BitFlagSetILi32ENS0_16OutputStreamFlagEEE",
           "connect to auddmg:u; an AudioOut of the host's", Result, h_os_Open, void *g, void *ev, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames, int threshold, uint32_t flags) {
-    (void)buf; (void)size; (void)dev; (void)threshold; (void)flags;
-    return os_open(g, ev, fmt, frames, __builtin_return_address(0));
+    (void)buf; (void)size; (void)dev; (void)flags;
+    return os_open(g, ev, fmt, frames, threshold, __builtin_return_address(0));
 }
 HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPNS_2os11SystemEventEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEii",
           "connect to auddmg:u (event, no flags); an AudioOut of the host's", Result, h_os_OpenEvent,
           void *g, void *ev, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames, int threshold) {
-    (void)buf; (void)size; (void)dev; (void)threshold;
-    return os_open(g, ev, fmt, frames, __builtin_return_address(0));
+    (void)buf; (void)size; (void)dev;
+    return os_open(g, ev, fmt, frames, threshold, __builtin_return_address(0));
 }
 HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEiNS_4util10BitFlagSetILi32ENS0_16OutputStreamFlagEEE",
           "connect to auddmg:u (no event: the game polls); an AudioOut of the host's", Result, h_os_OpenNoEv, void *g, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames, uint32_t flags) {
     (void)buf; (void)size; (void)dev; (void)flags;
-    return os_open(g, NULL, fmt, frames, __builtin_return_address(0));
+    return os_open(g, NULL, fmt, frames, 0, __builtin_return_address(0));
+}
+HLE_FORCE("_ZN2nn5audio16OpenOutputStreamEPNS0_16OutputStreamTypeEPvmRKNS0_15AudioDeviceNameERKNS0_12StreamFormatEi",
+          "connect to auddmg:u (no event, no flags); an AudioOut of the host's", Result, h_os_OpenNoEvNoFlags, void *g, void *buf, size_t size, const char *dev, const int32_t *fmt, int frames) {
+    (void)buf; (void)size; (void)dev;
+    return os_open(g, NULL, fmt, frames, 0, __builtin_return_address(0));
 }
 HLE_FORCE_BIG("_ZN2nn5audio17StartOutputStreamEPNS0_16OutputStreamTypeE", "start the stream's output", Result, h_os_Start, void *g) {
     ostream *o = os_of(g); o->state = OS_STARTED; return au_start_at(o->key, dm_bigstack_caller(__builtin_return_address(0)));
@@ -703,6 +714,13 @@ HLE_FORCE_BIG("_ZN2nn5audio18StartOutputStreamsEPKPNS0_16OutputStreamTypeEi", "s
 }
 HLE_FORCE_BIG("_ZN2nn5audio16StopOutputStreamEPNS0_16OutputStreamTypeE", "stop the stream's output", void, h_os_Stop, void *g) {
     ostream *o = os_of(g); au_stop_at(o->key, dm_bigstack_caller(__builtin_return_address(0))); o->state = OS_STOPPED;
+}
+HLE_FORCE_BIG("_ZN2nn5audio17StopOutputStreamsEPKPNS0_16OutputStreamTypeEi", "stop several streams' outputs", void, h_os_StopN, void *const *gs, int n) {
+    void *lr = dm_bigstack_caller(__builtin_return_address(0));
+    for (int i = 0; i < n; i++) {
+        ostream *o = objmap_get(gs[i]); if (!o) continue;
+        au_stop_at(o->key, lr); o->state = OS_STOPPED;
+    }
 }
 HLE_FORCE_BIG("_ZN2nn5audio17PurgeOutputStreamEPNS0_16OutputStreamTypeE", "drop the frames not yet played", void, h_os_Purge, void *g) {
     ostream *o = os_of(g);
@@ -750,16 +768,54 @@ HLE_FORCE("_ZN2nn5audio17WriteOutputStreamEPNS0_16OutputStreamTypeEPKvi", "frame
     return frames;
 }
 HLE_FORCE("_ZN2nn5audio19SetOutputStreamGainEPNS0_16OutputStreamTypeEfNS_8TimeSpanE", "stream gain: the AudioOut's volume (no fade)", void, h_os_Gain, void *g, float gain, int64_t fade) {
-    (void)fade; h_au_SetVol(os_of(g)->key, gain);
+    (void)fade; ostream *o = os_of(g); o->gain = gain; h_au_SetVol(o->key, gain);
+}
+HLE_FORCE("_ZN2nn5audio19SetOutputStreamGainEPNS0_16OutputStreamTypeEf", "stream gain (no fade parameter)", void, h_os_GainNoFade, void *g, float gain) {
+    ostream *o = os_of(g); o->gain = gain; h_au_SetVol(o->key, gain);
+}
+HLE_FORCE("_ZN2nn5audio19GetOutputStreamGainEPKNS0_16OutputStreamTypeE", "stream gain", float, h_os_GetGain, const void *g) {
+    ostream *o = objmap_get(g); return o ? o->gain : 1.0f;
+}
+HLE_FORCE("_ZN2nn5audio21GetOutputStreamFormatEPKNS0_16OutputStreamTypeE", "stream format", os_format, h_os_Format, const void *g) {
+    ostream *o = objmap_get(g); return o ? (os_format){o->fmt, o->ch, RATE} : (os_format){OS_PCM16, 2, RATE};
+}
+HLE_FORCE("_ZN2nn5audio33GetOutputStreamCapacityFrameCountEPKNS0_16OutputStreamTypeE", "stream buffer capacity in frames", int, h_os_Capacity, const void *g) {
+    ostream *o = objmap_get(g); return o ? o->cap : 0;
 }
 HLE_FORCE("_ZN2nn5audio31GetOutputStreamFilledFrameCountEPKNS0_16OutputStreamTypeE", "frames written and not yet played", int, h_os_Filled, const void *g) {
-    ostream *o = os_of(g);
+    ostream *o = objmap_get(g); if (!o) return 0;
     pthread_mutex_lock(&o->m); os_reclaim(o); int n = o->queued; pthread_mutex_unlock(&o->m);
     return n;
+}
+HLE_FORCE("_ZN2nn5audio31GetOutputStreamPlayedFrameCountEPKNS0_16OutputStreamTypeE", "frames played so far", int64_t, h_os_PlayedFrames, const void *g) {
+    ostream *o = objmap_get(g); if (!o) return 0;
+    pthread_mutex_lock(&o->m); os_reclaim(o); int64_t n = o->played; pthread_mutex_unlock(&o->m);
+    return n;
+}
+HLE_FORCE("_ZN2nn5audio32GetOutputStreamPlayedSampleCountEPKNS0_16OutputStreamTypeE", "samples played so far", int64_t, h_os_PlayedSamples, const void *g) {
+    ostream *o = objmap_get(g); if (!o) return 0;
+    pthread_mutex_lock(&o->m); os_reclaim(o); int64_t n = o->played; pthread_mutex_unlock(&o->m);
+    return n;
+}
+HLE_FORCE("_ZN2nn5audio25GetOutputStreamDeviceNameEPNS0_15AudioDeviceNameEPKNS0_16OutputStreamTypeE", "stream virtual output device name", void, h_os_DevName, char *name, const void *g) {
+    (void)g; if (!name) return;
+    memset(name, 0, 0x100); memcpy(name, "AudioVirtualOutput", sizeof "AudioVirtualOutput");
+}
+HLE_FORCE("_ZN2nn5audio30GetOutputStreamBufferThresholdEPKNS0_16OutputStreamTypeE", "stream buffer threshold", int, h_os_GetThresh, const void *g) {
+    ostream *o = objmap_get(g); return o ? o->thresh : 0;
+}
+HLE_FORCE("_ZN2nn5audio30SetOutputStreamBufferThresholdEPNS0_16OutputStreamTypeEi", "stream buffer threshold", void, h_os_SetThresh, void *g, int threshold) {
+    ostream *o = objmap_get(g); if (o && threshold > 0) o->thresh = threshold;
 }
 typedef struct { int64_t a, b, c; } os_stats;
 HLE_FORCE("_ZN2nn5audio25GetOutputStreamStatisticsEPNS0_16OutputStreamTypeEb", "stream statistics: none kept", os_stats, h_os_Stats, void *g, int reset) {
     (void)g; (void)reset; os_stats s = {0}; return s;
+}
+HLE_FORCE("_ZN2nn5audio25GetOutputStreamStatisticsEPKNS0_16OutputStreamTypeEb", "stream statistics (const overload): none kept", os_stats, h_os_StatsConst, const void *g, int reset) {
+    (void)g; (void)reset; os_stats s = {0}; return s;
+}
+HLE_FORCE("_ZN2nn5audio25GetOutputStreamStatisticsEPKNS0_16OutputStreamTypeE", "stream statistics (1-arg overload): none kept", os_stats, h_os_Stats1, const void *g) {
+    (void)g; os_stats s = {0}; return s;
 }
 HLE_FORCE("_ZN2nn5audio23ListVirtualInputDevicesEPNS0_15AudioDeviceNameEi", "connect to auddmg:u; the host has no microphone: no device", int, h_is_List, void *names, int n) { (void)names; (void)n; return 0; }
 HLE_FORCE("_ZN2nn5audio31GetVirtualInputDevicePropertiesEPNS0_23VirtualDevicePropertiesERKNS0_15AudioDeviceNameE", "connect to auddmg:u; no such device", Result, h_is_Props, void *props, const char *name) { (void)props; (void)name; return RES_FAIL; }
@@ -770,7 +826,6 @@ HLE_FORCE("_ZN2nn5audio16StartInputStreamEPNS0_15InputStreamTypeE", "input strea
 HLE_FORCE("_ZN2nn5audio15StopInputStreamEPNS0_15InputStreamTypeE", "input stream, never open", void, h_is_Stop, void *g) { (void)g; }
 HLE_FORCE("_ZN2nn5audio15ReadInputStreamEPNS0_15InputStreamTypeEPvi", "input stream, never open: nothing read", int, h_is_Read, void *g, void *buf, int frames) { (void)g; (void)buf; (void)frames; return 0; }
 HLE_FORCE("_ZN2nn5audio30GetInputStreamFilledFrameCountEPKNS0_15InputStreamTypeE", "input stream, never open: nothing captured", int, h_is_Filled, const void *g) { (void)g; return 0; }
-typedef struct { int32_t format, channels, rate; } os_format;   // nn::audio::StreamFormat, 12 bytes: returned in registers
 HLE_FORCE("_ZN2nn5audio20GetInputStreamFormatEPKNS0_15InputStreamTypeE", "input stream, never open: 48 kHz mono PCM16", os_format, h_is_Format, const void *g) { (void)g; return (os_format){OS_PCM16, 1, RATE}; }
 // The rest of the input stream calls. The SDK passes them to the stream's Impl pointer, which is null for a type that never opened (sdk+0x1f7040 reads [Impl+0x340] first: SIGSEGV at address 0x340),
 // and only GetInputStreamState answers a null Impl itself (0, closed; sdk+0x1f6020). The Legend of Zelda: Ocarina of Time asks the state of its two microphone streams, purges them when they are not
