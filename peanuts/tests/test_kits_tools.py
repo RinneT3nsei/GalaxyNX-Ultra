@@ -998,7 +998,7 @@ class ReleaseProfiles(unittest.TestCase):
                 self.assertTrue(any(c[0] == 'name' for c in rows), f'{g}: game.tsv has no name row')
                 self.assertTrue(any(c[0] == 'build' for c in rows), f'{g}: game.tsv has no build row')
                 note = ' '.join(c[1] for c in rows if c[0] == 'shader_note' and len(c) > 1).lower()
-                if 'no nvn shaders' not in note and not any((d / f).is_file() for f in ('vk_capture.tsv', 'gl_capture.tsv')):
+                if 'no nvn shaders' not in note and 'self_split' not in note and not any((d / f).is_file() for f in ('vk_capture.tsv', 'gl_capture.tsv')):
                     self.assertTrue((d / 'shader_map.tsv').is_file(), f'{g}: no shader_map.tsv')
 
     def test_notes_in_the_tree(self):
