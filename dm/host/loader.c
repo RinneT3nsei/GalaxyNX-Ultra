@@ -117,6 +117,31 @@ int dm_game_imports(const char *prefix) {
     return 0;
 }
 
+// S24U / Switch 2: some Switch 2 titles (e.g. Hogwarts Legacy 04009570209F8000) ship nnSdk as subsdk0 with no separate "sdk" NSO.
+// Detect the SDK module by name ("sdk") first; only when no "sdk" module is loaded, identify the subsdk* carrying NintendoSDK_nnSdk / StandardAllocator.
+static int has_nnsdk_rodata(const module_t *m) {
+    if (!m || !m->base || m->key_page_off <= m->ro_off) return 0;
+    const char *b = (const char *)m->base + m->ro_off, *e = (const char *)m->base + m->key_page_off;
+    for (const char *p = b; (p = memmem(p, (size_t)(e - p), "_nnSdk-", 7)); p += 7)
+        if (p - b >= 11 && !strncasecmp(p - 11, "NintendoSDK", 11)) return 1;
+    return 0;
+}
+
+int dm_is_sdk_module(const module_t *m) {
+    if (!m || m->nro || m->hook) return 0;
+    if (!strcmp(m->name, "sdk")) return 1;
+    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) return 0;
+    if (strncmp(m->name, "subsdk", 6)) return 0;
+    if (has_nnsdk_rodata(m)) return 1;
+    return m->symtab && module_sym((module_t *)m, "_ZN2nn3mem17StandardAllocator8AllocateEm") != NULL;
+}
+
+module_t *dm_sdk_module(void) {
+    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) return &g_mod[i];
+    for (int i = 0; i < g_nmod; i++) if (dm_is_sdk_module(&g_mod[i])) return &g_mod[i];
+    return NULL;
+}
+
 // SDK major version, from the version string the SDK's libraries keep in the sdk module's read-only data ("NintendoSDK_nnSdk-10_4_0"; SDK 12 spells it NintendoSdk_;
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
 // Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
@@ -124,14 +149,20 @@ int dm_sdk_major(void) {
     static int major = -1;
     if (major >= 0) return major;
     major = 0;
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) {
-        const char *b = (const char *)g_mod[i].base + g_mod[i].ro_off, *e = (const char *)g_mod[i].base + g_mod[i].key_page_off;   // read-only data, data and bss
+    module_t *ms = dm_sdk_module();
+    if (ms) {
+        const char *b = (const char *)ms->base + ms->ro_off, *e = (const char *)ms->base + ms->key_page_off;   // read-only data, data and bss
         for (const char *p = b; (p = memmem(p, (size_t)(e - p), "_nnSdk-", 7)); p += 7) {
             if (p - b < 11 || strncasecmp(p - 11, "NintendoSDK", 11)) continue;
             const char *v = p + 7;
             while (v < e && ((*v >= 'A' && *v <= 'Z') || (*v >= 'a' && *v <= 'z'))) v++;   // a variant name ("Generic") and its '_'
             if (v > p + 7 && v < e && *v == '_') v++;
-            if (v < e && *v >= '0' && *v <= '9') { major = atoi(v); LOG("sdk: NintendoSDK nnSdk-%.20s (major %d)", p + 7, major); break; }
+            if (v < e && *v >= '0' && *v <= '9') {
+                major = atoi(v);
+                if (!strcmp(ms->name, "sdk")) LOG("sdk: NintendoSDK nnSdk-%.20s (major %d)", p + 7, major);
+                else LOG("sdk (%s): NintendoSDK nnSdk-%.20s (major %d)", ms->name, p + 7, major);
+                break;
+            }
         }
     }
     if (!major) LOG("[RED] sdk: no SDK version string in the sdk module; SDK-dependent behaviour takes the newer SDKs' side");
@@ -144,11 +175,15 @@ int dm_sdk_ounce(void) {
     static int ounce = -1;
     if (ounce >= 0) return ounce;
     ounce = 0;
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) {
-        const char *b = (const char *)g_mod[i].base + g_mod[i].ro_off, *e = (const char *)g_mod[i].base + g_mod[i].key_page_off;
+    module_t *ms = dm_sdk_module();
+    if (ms) {
+        const char *b = (const char *)ms->base + ms->ro_off, *e = (const char *)ms->base + ms->key_page_off;
         if (memmem(b, (size_t)(e - b), "spec: Ounce", 11)) ounce = 1;
     }
-    if (ounce) LOG("sdk: built for the Switch 2 (spec: Ounce)");
+    if (ounce) {
+        if (!ms || !strcmp(ms->name, "sdk")) LOG("sdk: built for the Switch 2 (spec: Ounce)");
+        else LOG("sdk (%s): built for the Switch 2 (spec: Ounce)", ms->name);
+    }
     return ounce;
 }
 
@@ -162,7 +197,7 @@ static pthread_once_t g_nvn2_once = PTHREAD_ONCE_INIT;
 static void nvn2_find_switch(void) {
     const uint8_t *table = NULL; const uint32_t *cases = NULL; unsigned last = 0; int found = 0;
     {
-        for (int i = 0; i < g_nmod && !found; i++) if (!strcmp(g_mod[i].name, "sdk")) {
+        for (int i = 0; i < g_nmod && !found; i++) if (dm_is_sdk_module(&g_mod[i])) {
             const uint32_t *t = (const uint32_t *)g_mod[i].base; size_t n = g_mod[i].ro_off / 4;
             for (size_t p = 8; p + 9 < n && !found; p++) if (t[p] == 0x52801CE0) {   // mov w0, #231
                 const uint8_t *tb = NULL; const uint32_t *adr = NULL; int lim = -1, ldrb = 0, br = 0;
@@ -399,7 +434,7 @@ static unsigned relr_apply(module_t *m, uint64_t relr, uint64_t relrsz, uint64_t
 // Only data objects in the sdk's read-only segment, so no other binding changes (docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables)
 static int sdk_libopus_table(module_t *m, const Elf64_Sym *s, uint64_t self) {
     static int has_libopus = -1;
-    if (strcmp(m->name, "sdk")) return 0;
+    if (!dm_is_sdk_module(m)) return 0;
     if (has_libopus < 0) has_libopus = module_sym(m, "nncodecLibopus_opus_decode") != NULL;
     int object = (s->st_info & 0xf) == 1;   // STT_OBJECT
     int read_only = self >= (uint64_t)m->base + m->ro_off && self < (uint64_t)m->base + m->data_off;
@@ -700,7 +735,7 @@ static void window_apply(module_t *m) {
 // thread, sdk+0x16d40c). Switching those three instructions to APIBKey (pacib / autibsp) keeps the pointer authentication and pacga frame checksum intact across
 // threads
 static void fiber_pac_apply(module_t *m) {
-    if (strcmp(m->name, "sdk") || m->nro) return;
+    if (!dm_is_sdk_module(m)) return;
     uint32_t *w = (uint32_t *)m->base; size_t n = m->text_end / 4;
     for (size_t i = 0; i + 0x90 < n; i++) {
         if (w[i] != 0xDAC10130u || w[i + 4] != 0xDAC10131u) continue;   // pacia x16, x9; ...; pacia x17, x9

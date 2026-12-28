@@ -195,10 +195,21 @@ static size_t (*g_sa_free_size)(const void *), (*g_sa_free_big)(const void *);  
 static int g_sa_big_align;
 static sa_stats g_sa_st;
 static pthread_once_t g_sa_once = PTHREAD_ONCE_INIT;
+__attribute__((weak)) module_t *dm_sdk_module(void) {
+    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) return &g_mod[i];
+    return NULL;
+}
 static void sa_init(void) {
-    module_t *ms = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) ms = &g_mod[i];
+    module_t *ms = dm_sdk_module();
     g_sa_alloc = ms ? module_sym(ms, "_ZN2nn3mem17StandardAllocator8AllocateEm") : NULL;
     g_sa_alloc_al = ms ? module_sym(ms, "_ZN2nn3mem17StandardAllocator8AllocateEmm") : NULL;
+    if (!g_sa_alloc || !g_sa_alloc_al) {
+        for (int i = 0; i < g_nmod; i++) {
+            void *a = module_sym(&g_mod[i], "_ZN2nn3mem17StandardAllocator8AllocateEm");
+            void *al = module_sym(&g_mod[i], "_ZN2nn3mem17StandardAllocator8AllocateEmm");
+            if (a && al) { ms = &g_mod[i]; g_sa_alloc = a; g_sa_alloc_al = al; break; }
+        }
+    }
     if (!g_sa_alloc || !g_sa_alloc_al) die("StandardAllocator::Allocate not found in the SDK");
     g_sa_free_size = ms ? module_sym(ms, "_ZNK2nn3mem17StandardAllocator16GetTotalFreeSizeEv") : NULL;
     g_sa_free_big = ms ? module_sym(ms, "_ZNK2nn3mem17StandardAllocator18GetAllocatableSizeEv") : NULL;

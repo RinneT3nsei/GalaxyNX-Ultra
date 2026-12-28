@@ -411,6 +411,11 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('prof.shaderTotal == 0', pack_j)
         ondevice_j = (APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('isActiveRunning(', ondevice_j)
+        loader_c = (REPO / 'dm/host/loader.c').read_text(encoding='utf-8')
+        self.assertIn('dm_sdk_module(', loader_c)
+        self.assertIn('dm_is_sdk_module(', loader_c)
+        hle_os_c = (REPO / 'dm/host/hle_os.c').read_text(encoding='utf-8')
+        self.assertIn('dm_sdk_module()', hle_os_c)
 
 
 if __name__ == '__main__':
