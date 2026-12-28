@@ -18,7 +18,7 @@ screen_mode	low_ram
 dlss_standin	1
 
 # ---- Versions ----
-build	v0	1.0.0	main=cc7a50d7be519b885f078bc748fbc5a2	subsdk0=733ddba7e891fa4d3d3e1c2e994adb41	subsdk1=75818aaed9389047459eca904089d127	subsdk2=a2cf0a1465d286092a1c7ce0bfcc5d44
+build	v0	1.0.8	main=cc7a50d7be519b885f078bc748fbc5a2	subsdk0=733ddba7e891fa4d3d3e1c2e994adb41	subsdk1=75818aaed9389047459eca904089d127	subsdk2=a2cf0a1465d286092a1c7ce0bfcc5d44
 package	v0
 android_builds	v0
 
@@ -52,3 +52,9 @@ baseline	3
 present_interval	display
 fps_limit_present	1
 fps_owned_default	1
+
+# S24U: per-game Switch 2 performance toggles (visible in Game Hub -> Graphics & FPS)
+option	DM_VK_TEX_TRACK_TILED_OFF	Fast texture streaming (no write-faults)	Skips mprotect write-tracking on tiled/BC streamed UE4 textures (eliminates millions of SIGSEGV faults while keeping UI & video tracked). Restart to apply.	restart
+option	DM_VK_NO_OCCLUSION	Disable GPU occlusion queries	Counts objects visible without 112 GPU SAMPLES_PASSED queries per frame. Faster on Adreno 750 Turnip. Restart to apply.	restart
+option	DM_VK_TEX_SOFT	Soft textures (VRAM saver)	Drops the finest mip level of large 2K/4K compressed textures to cut VRAM and heat by about 45 percent. Restart to apply.	restart
+recommend	any	option.DM_VK_TEX_TRACK_TILED_OFF=on

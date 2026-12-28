@@ -77,9 +77,16 @@ public final class NxGameHub extends FrameLayout {
                     o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), NxTheme.dpf(c, 10));
                 }
             });
+            iv.setOnClickListener(v -> host.pickGameCover(game, this::refresh));
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
             ilp.rightMargin = NxTheme.dp(c, 10);
             header.addView(iv, ilp);
+        } else {
+            FrameLayout coverBtn = NxComponents.iconCircle(c, NxIcons.Glyph.GAMES, NxTheme.ACCENT, "Выбрать обложку",
+                    v -> host.pickGameCover(game, this::refresh));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
+            ilp.rightMargin = NxTheme.dp(c, 10);
+            header.addView(coverBtn, ilp);
         }
 
         LinearLayout titleCol = new LinearLayout(c);
@@ -233,6 +240,18 @@ public final class NxGameHub extends FrameLayout {
         perfCard.addView(NxComponents.switchRow(c, NxIcons.Glyph.PAUSE, "Пауза при возврате", "Ставить игру на паузу после сворачивания", cfg.pauseOnReturn,
                 on -> { host.setGameBool(game, "pause_return", on); cfg.pauseOnReturn = on; }));
         bodyHost.addView(perfCard);
+
+        if (!cfg.profileOptions.isEmpty()) {
+            bodyHost.addView(NxComponents.sectionHeader(c, "Оптимизации профиля игры"));
+            LinearLayout optCard = NxComponents.glassGroup(c);
+            for (int i = 0; i < cfg.profileOptions.size(); i++) {
+                if (i > 0) optCard.addView(NxComponents.divider(c));
+                final NxModels.ProfileOptionItem opt = cfg.profileOptions.get(i);
+                optCard.addView(NxComponents.switchRow(c, NxIcons.Glyph.BOLT, opt.label, opt.description, opt.enabled,
+                        on -> { host.setGameOption(game, opt.env, on); opt.enabled = on; }));
+            }
+            bodyHost.addView(optCard);
+        }
 
         LinearLayout resetWrap = new LinearLayout(c);
         resetWrap.setPadding(0, NxTheme.dp(c, 16), 0, 0);
@@ -403,6 +422,10 @@ public final class NxGameHub extends FrameLayout {
         advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.SLIDERS, "Все расширенные ключи (Advanced)",
                 "Тонкая настройка Vulkan и хоста", cfg.advancedCount == 0 ? "Авто" : cfg.advancedCount + " изм.",
                 v -> host.openGameAdvanced(game, this::refresh)));
+        advCard.addView(NxComponents.divider(c));
+        advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.GAMES, "Обложка игры",
+                "Выбрать картинку из галереи для карточки игры", cfg.hasCustomCover ? "Своя" : "Авто",
+                v -> host.pickGameCover(game, this::refresh)));
         advCard.addView(NxComponents.divider(c));
         advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.SYSTEM, "Язык игры", "Локализация консоли для этой игры", cfg.languageLabel,
                 v -> host.pickGameLanguage(game, this::refresh)));

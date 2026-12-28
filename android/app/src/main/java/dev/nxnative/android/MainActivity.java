@@ -44,7 +44,7 @@ import java.util.Locale;
  * readable width, centered on a wide window. The activity handles rotation itself (configChanges), so a size change builds the page again (onConfigurationChanged).
  */
 public final class MainActivity extends Activity {
-    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_SURVEY_FILE = 171, PICK_SURVEY_DIR = 172, PICK_SMART_MOD_DIR = 173, PICK_SMART_MOD_ZIP = 174;
+    private static final int PICK_GAME = 1, PICK_PACK = 2, PICK_DLL = 3, PICK_DRIVER = 4, PICK_NUP = 5, PICK_NUP_HERE = 6, PICK_SURVEY_FILE = 171, PICK_SURVEY_DIR = 172, PICK_SMART_MOD_DIR = 173, PICK_SMART_MOD_ZIP = 174, PICK_GAME_COVER = 175;
     static final int PICK_DRIVER_CODE = PICK_DRIVER;
 
     private final List<Game> games = new ArrayList<>();
@@ -55,6 +55,8 @@ public final class MainActivity extends Activity {
     private boolean resumed, settingsPage;
     private boolean advancedOpen;
     private String advancedTitleId, advancedName;
+    private String pendingCoverTitleId;
+    private Runnable pendingCoverCallback;
     private Game settingsGame;
     private boolean merged;
     private File pendingGame;
@@ -648,6 +650,16 @@ public final class MainActivity extends Activity {
         SmartModWizard.open(this, PICK_SMART_MOD_DIR, PICK_SMART_MOD_ZIP);
     }
 
+    void openCoverPicker(String titleId, Runnable onChanged) {
+        pendingCoverTitleId = titleId;
+        pendingCoverCallback = onChanged;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        try { startActivityForResult(i, PICK_GAME_COVER); }
+        catch (android.content.ActivityNotFoundException e) {
+            dev.peanuts.ui.Toasts.makeText(this, "Не найдено приложение для выбора картинки", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private File resolveLocalFile(Uri u) {
         String p = PathUtil.documentToPath(u);
         if (p != null) return new File(p);
@@ -734,6 +746,16 @@ public final class MainActivity extends Activity {
             return;
         }
         if (request == PICK_SMART_MOD_ZIP) { SmartModWizard.onZipPicked(this, data.getData()); return; }
+        if (request == PICK_GAME_COVER) {
+            String tid = pendingCoverTitleId;
+            Runnable cb = pendingCoverCallback;
+            pendingCoverTitleId = null;
+            pendingCoverCallback = null;
+            if (tid != null && data != null && data.getData() != null && bridge != null) {
+                bridge.savePickedCover(tid, data.getData(), cb);
+            }
+            return;
+        }
         if (request == PICK_NUP) {
             String p = PathUtil.documentToPath(data.getData());
             if (p == null) { nupHere(data.getData()); return; }

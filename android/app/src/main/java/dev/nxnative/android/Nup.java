@@ -19,6 +19,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 
 /**
  * A .nup game dump (peanuts-docs/development/android/NUP.md; the format's SPEC.md, 1.0-draft), read only, never written. {@link #open} checks the superblock and the TOC's SHA-256 (the TOC
@@ -632,8 +634,13 @@ final class Nup {
                 if (n > b.length - o - 8) break;
                 int at = o + 8, len = (int) n;
                 switch (t) {
-                    case 2: m.languages = nacpLanguages(b, at, len); break;   // PEANUTS: #639
-                    case 3: if (len > 4 && (b[at] & 0xff) == 0xFF && (b[at + 1] & 0xff) == 0xD8 || len > 8 && (b[at] & 0xff) == 0x89 && b[at + 1] == 'P') m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
+                    case 2:
+                        m.languages = nacpLanguages(b, at, len);
+                        parseNacpInto(m, b, at, len);
+                        break;   // PEANUTS: #639 + GalaxyNX: also read display version / title / publisher from NACP when TLV 4/5/6 absent
+                    case 3:
+                        if (isIconImage(b, at, len)) m.icon = Arrays.copyOfRange(b, at, at + len);
+                        break;   // JPEG, PNG, WebP, or BMP
                     case 4: m.version = text(b, at, len); break;
                     case 5: m.title = text(b, at, len); break;
                     case 6: m.publisher = text(b, at, len); break;
@@ -642,6 +649,63 @@ final class Nup {
                 o = at + len;
             }
             return m;
+        }
+
+        static boolean isIconImage(byte[] b, int at, int len) {
+            if (b == null || at < 0 || at + len > b.length) return false;
+            if (len > 4 && (b[at] & 0xff) == 0xFF && (b[at + 1] & 0xff) == 0xD8) return true;   // JPEG
+            if (len > 8 && (b[at] & 0xff) == 0x89 && b[at + 1] == 'P' && b[at + 2] == 'N' && b[at + 3] == 'G') return true;   // PNG
+            if (len > 12 && b[at] == 'R' && b[at + 1] == 'I' && b[at + 2] == 'F' && b[at + 3] == 'F'
+                    && b[at + 8] == 'W' && b[at + 9] == 'E' && b[at + 10] == 'B' && b[at + 11] == 'P') return true;   // WebP
+            if (len > 18 && b[at] == 'B' && b[at + 1] == 'M') return true;   // BMP (UE4 splash fallback)
+            return false;
+        }
+
+        static void parseNacpInto(Meta m, byte[] b, int at, int len) {
+            if (b == null || at < 0 || len < 0x3000 || at + len > b.length) return;
+            if (m.languages == 0) m.languages = nacpLanguages(b, at, len);
+            if (m.version == null && len >= 0x3070) {
+                String v = cstr(b, at + 0x3060, 0x10);
+                if (v != null) m.version = v;
+            }
+            if (m.title == null || m.publisher == null) {
+                byte[] t = nacpTitles(b, at, len);
+                for (int i = 0; i * 0x300 + 0x300 <= t.length; i++) {
+                    String tn = cstr(t, i * 0x300, 0x200);
+                    if (tn != null) {
+                        if (m.title == null) m.title = tn;
+                        if (m.publisher == null) m.publisher = cstr(t, i * 0x300 + 0x200, 0x100);
+                        break;
+                    }
+                }
+            }
+        }
+
+        private static byte[] nacpTitles(byte[] b, int at, int len) {
+            if (len >= 2) {
+                int size = (b[at] & 0xff) | ((b[at + 1] & 0xff) << 8);
+                if (size > 0 && 2 + size <= len) {
+                    Inflater inf = new Inflater(true);
+                    try {
+                        inf.setInput(b, at + 2, size);
+                        byte[] out = new byte[0x6000 + 1];
+                        int n = 0, k;
+                        while (n < out.length && (k = inf.inflate(out, n, out.length - n)) > 0) n += k;
+                        if (inf.finished() && n == 0x6000) return Arrays.copyOf(out, n);
+                    } catch (DataFormatException ignored) {
+                    } finally { inf.end(); }
+                }
+            }
+            return Arrays.copyOfRange(b, at, at + Math.min(len, 0x3000));
+        }
+
+        private static String cstr(byte[] b, int at, int max) {
+            int end = at;
+            while (end < at + max && end < b.length && b[end] != 0) end++;
+            if (end == at) return null;
+            String s = new String(b, at, end - at, StandardCharsets.UTF_8).trim();
+            for (int i = 0; i < s.length(); i++) if (Character.isISOControl(s.charAt(i)) || s.charAt(i) == '\uFFFD') return null;
+            return s.isEmpty() ? null : s;
         }
 
         private static String text(byte[] b, int at, int len) {
@@ -681,6 +745,45 @@ final class Nup {
         }
         out.version = u != null && u.version != null ? u.version : a != null ? a.version : null;
         out.languages = u != null && u.languages != 0 ? u.languages : a != null ? a.languages : 0;   // PEANUTS: #639
+        // Fallback: community Switch 2 .nup files sometimes omit the TLV meta block or keep control.nacp / icon_*.dat / UE4 Splash inside the package TOC
+        if (out.icon == null || out.version == null) {
+            for (Pkg p : new Pkg[] {upd, app}) {
+                if (p == null) continue;
+                try {
+                    if (out.version == null) {
+                        Node nf = find(p, "control/control.nacp");
+                        if (nf != null && !nf.dir && nf.size >= 0x3000 && nf.size <= 0x10000) {
+                            byte[] nb = read(nf, -1);
+                            Meta.parseNacpInto(out, nb, 0, nb.length);
+                        }
+                    }
+                    if (out.icon == null) {
+                        Node ic = find(p, "control/icon_AmericanEnglish.dat");
+                        if (ic == null) {
+                            Node cdir = find(p, "control");
+                            if (cdir != null && cdir.dir) {
+                                for (Node ch : children(cdir)) {
+                                    if (!ch.dir && ch.name.startsWith("icon_") && ch.name.endsWith(".dat")) { ic = ch; break; }
+                                }
+                            }
+                        }
+                        if (ic != null && !ic.dir && ic.size > 0 && ic.size <= META_MAX) {
+                            byte[] ib = read(ic, -1);
+                            if (Meta.isIconImage(ib, 0, ib.length)) out.icon = ib;
+                        }
+                    }
+                    if (out.icon == null) {
+                        for (String sp : new String[] {"romfs/Phoenix/Content/Splash/Splash.bmp", "romfs/Phoenix/Content/Splash/Splash.png", "romfs/Phoenix/Content/Splash/Splash.jpg"}) {
+                            Node sn = find(p, sp);
+                            if (sn != null && !sn.dir && sn.size > 0 && sn.size <= (4 << 20)) {
+                                byte[] sb = read(sn, -1);
+                                if (Meta.isIconImage(sb, 0, sb.length)) { out.icon = sb; break; }
+                            }
+                        }
+                    }
+                } catch (IOException | RuntimeException ignored) {}
+            }
+        }
         return out;
     }
 

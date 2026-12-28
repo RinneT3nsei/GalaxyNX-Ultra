@@ -70,11 +70,32 @@ final class GameMeta {
             synchronized (cache) { if (cache.containsKey(key)) return cache.get(key); }
             Nup.Meta m = Nup.peek(dump).gameMeta();
             Bitmap icon = m.icon == null ? null : BitmapFactory.decodeByteArray(m.icon, 0, m.icon.length);
+            if (icon == null) icon = decodeSidecarIcon(dump);
             GameMeta g = icon == null && m.version == null && m.publisher == null ? null : new GameMeta(icon, m.version, m.publisher);
             synchronized (cache) { cache.put(key, g); }
             return g;
         } catch (java.io.IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    private static Bitmap decodeSidecarIcon(File dump) {
+        if (dump == null || !dump.isFile()) return null;
+        File dir = dump.getParentFile();
+        if (dir == null) return null;
+        String name = dump.getName();
+        int dot = name.lastIndexOf('.');
+        String stem = dot > 0 ? name.substring(0, dot) : name;
+        File[] candidates = {
+            new File(dir, stem + ".png"), new File(dir, stem + ".jpg"), new File(dir, stem + ".jpeg"),
+            new File(dir, "cover.png"), new File(dir, "cover.jpg"), new File(dir, "icon.png"), new File(dir, "icon.jpg")
+        };
+        for (File f : candidates) {
+            if (f.isFile() && f.length() > 0 && f.length() <= (8L << 20)) {
+                Bitmap b = BitmapFactory.decodeFile(f.getPath());
+                if (b != null) return b;
+            }
+        }
+        return null;
     }
 }

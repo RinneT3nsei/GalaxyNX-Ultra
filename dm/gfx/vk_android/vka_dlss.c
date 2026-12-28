@@ -20,8 +20,17 @@
 #include "gsr2/vka_gsr2_spv.h"
 #endif
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+
+uint64_t vka_frame(void);
+static _Atomic uint64_t g_dlss_last_frame;
+void vka_dlss_note_frame(void) { atomic_store_explicit(&g_dlss_last_frame, vka_frame(), memory_order_relaxed); }
+int vka_dlss_recent(void) {
+    uint64_t df = atomic_load_explicit(&g_dlss_last_frame, memory_order_relaxed), cf = vka_frame();
+    return df != 0 && cf <= df + 2;
+}
 
 enum { P_PREP, P_EASU, P_RCAS, P_GCONV, P_GACT, P_GUP, P_COPY, NPIPE };
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; uint32_t w, h; } wimg;
@@ -267,6 +276,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + ow, dy + oh, 1}}};
     vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
     vka_barrier(cb);
+    vka_dlss_note_frame();
     D.lmode = mode; D.n++;
     if (D.n == 1 || (!(D.n & (D.n - 1)) && D.n <= 4096) || D.n % 18000 == 0)
         VLOG("DLSS stand-in (%s): %dx%d → %dx%d, reset %u, jitter %.3f %.3f (%llu evaluations)", how, iw, ih, ow, oh, o->reset, o->jitter[0], o->jitter[1], (unsigned long long)D.n);

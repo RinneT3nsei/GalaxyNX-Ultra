@@ -96,12 +96,28 @@ public final class NxModels {
         public int advancedCount;
         public boolean canPrepare;
         public boolean canPinShortcut;
+        public boolean hasCustomCover;
+        public final List<ProfileOptionItem> profileOptions = new ArrayList<>();
 
         public GameConfig(String titleId, String name, String gameDir, String packDir) {
             this.titleId = titleId;
             this.name = name;
             this.gameDir = gameDir;
             this.packDir = packDir;
+        }
+    }
+
+    public static final class ProfileOptionItem {
+        public final String env;
+        public final String label;
+        public final String description;
+        public boolean enabled;
+
+        public ProfileOptionItem(String env, String label, String description, boolean enabled) {
+            this.env = env;
+            this.label = label;
+            this.description = description == null ? "" : description;
+            this.enabled = enabled;
         }
     }
 

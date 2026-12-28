@@ -540,7 +540,17 @@ static int crt_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, i
 // DM_VK_PRESENT_SGSR=1 (live; the launcher's Upscaler "SGSR 1") replaces the blit, the rotated copy or FSR when the picture is scaled up: one full-screen pass (a bilinear
 // sample, and on edges four gathers), its own sharpening, no intermediate image. Below the CRT look, above FSR. Qualcomm's shader is BSD-3-Clause (the notice in the source)
 static struct { int state; VkFormat fmt; VkPipeline pipe; VkPipelineLayout lay; VkDescriptorSetLayout dsl; VkDescriptorPool pool; VkDescriptorSet set[NFRAME]; VkSampler samp; } g_sgp;
-static int sgsr_wanted(void) { return VKA_ENV("DM_VK_PRESENT_SGSR", 0) != 0; }
+static int sgsr_wanted(void) {
+    int v = VKA_ENV("DM_VK_PRESENT_SGSR", 0);
+    if (!v) return 0;
+    // GalaxyNX S24U: avoid double-upscaling (GSR2/FSR1/FSR3 + RCAS followed by SGSR 1 at 1440p) unless DM_VK_PRESENT_SGSR=2 or DM_VK_PRESENT_SGSR_DEDUP=0
+    if (v == 1 && VKA_ENV("DM_VK_PRESENT_SGSR_DEDUP", 1) && vka_dlss_recent()) {
+        static int logged;
+        if (!logged++) VLOG("SGSR 1 present pass skipped while DLSS stand-in (GSR2/FSR) is active (DM_VK_PRESENT_SGSR_DEDUP=0 or DM_VK_PRESENT_SGSR=2 to force)");
+        return 0;
+    }
+    return 1;
+}
 // The layout, sets and sampler once, the pipeline per swapchain format: 1 = ready. A failure is logged once and leaves the present's own scaling
 static int sgsr_ready(VkFormat fmt) {
     if (g_sgp.state > 0 && g_sgp.fmt == fmt) return 1;

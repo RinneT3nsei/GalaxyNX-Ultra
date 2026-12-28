@@ -190,6 +190,7 @@ final class NxMainBridge implements NxHostActions {
                     Pack.restamp(pd, g.titleId);
                 }
                 NxModels.GameItem item = new NxModels.GameItem(g.titleId, g.name, g.gameDir, g.packDir, g.used);
+                item.version = profileDisplayVersion(g.titleId, g.packDir);
 
                 // Cover art: in-memory LruCache keyed by file mtime (avoids repeated disk PNG decode + pixel accent scan)
                 CoverEntry cov = loadCoverCached(g.titleId);
@@ -334,11 +335,12 @@ final class NxMainBridge implements NxHostActions {
                         if (cachedGame == null) cachedGame = new Game(it.titleId, it.name, it.gameDir, it.packDir, it.lastUsed);
                         GameMeta.loadControl(new File(it.gameDir), Edition.control(a, cachedGame), m -> {
                             boolean changed = false;
-                            if (m.version != null && !m.version.equals(it.version)) { it.version = m.version; changed = true; }
+                            if (m.version != null && !m.version.isEmpty() && !m.version.equals(it.version)) { it.version = m.version; changed = true; }
                             if (m.publisher != null && !m.publisher.equals(it.publisher)) { it.publisher = m.publisher; changed = true; }
                             if (it.cover == null && m.icon != null) {
                                 it.cover = m.icon;
                                 it.accent = NxTheme.accentFromCover(m.icon);
+                                persistCoverIfMissing(it.titleId, m.icon);
                                 changed = true;
                             }
                             if (changed && !a.isFinishing() && !a.isDestroyed()) {
@@ -363,12 +365,51 @@ final class NxMainBridge implements NxHostActions {
         }
     }
 
+    private String profileDisplayVersion(String titleId, String packDir) {
+        Profile p = Profile.of(titleId);
+        if (p != null && p.builds != null && !p.builds.isEmpty()) {
+            String first = p.builds.split(";", 2)[0].trim();
+            int sp = first.indexOf(' ');
+            String ver = sp > 0 ? first.substring(0, sp).trim() : first;
+            if (!ver.isEmpty() && !ver.contains("=")) return ver;
+        }
+        if (packDir != null && !packDir.isEmpty()) {
+            try {
+                Pack pk = Pack.read(new File(packDir));
+                if (pk.version != null && !pk.version.isEmpty()) return pk.version;
+            } catch (Throwable ignored) {}
+        }
+        return "";
+    }
+
+    private void persistCoverIfMissing(String titleId, Bitmap bmp) {
+        if (titleId == null || bmp == null || bmp.isRecycled()) return;
+        File target = new File(PeanutsPrefs.iconsDir(a), titleId.toUpperCase(Locale.ROOT) + ".png");
+        if (target.isFile()) return;
+        new Thread(() -> {
+            try {
+                File dir = target.getParentFile();
+                if (dir != null && !dir.isDirectory()) dir.mkdirs();
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 95, out);
+                }
+            } catch (Throwable ignored) {}
+        }, "galaxynx-save-cover").start();
+    }
+
     private CoverEntry loadCoverCached(String titleId) {
         try {
-            File icon = new File(PeanutsPrefs.iconsDir(a), titleId + ".png");
+            String upper = titleId.toUpperCase(Locale.ROOT);
+            File icon = new File(PeanutsPrefs.iconsDir(a), upper + ".png");
+            if (!icon.isFile()) icon = new File(PeanutsPrefs.iconsDir(a), titleId + ".png");
+            // Smart Switch 2 edition fallback: if Hogwarts Legacy Switch 2 has no icon yet, reuse Switch 1 Hogwarts Legacy icon if present on device
+            if (!icon.isFile() && "04009570209F8000".equals(upper)) {
+                File s1 = new File(PeanutsPrefs.iconsDir(a), "0100F7E00C70E000.png");
+                if (s1.isFile()) icon = s1;
+            }
             if (!icon.isFile()) return null;
             long mtime = icon.lastModified();
-            String key = titleId.toUpperCase(Locale.ROOT);
+            String key = upper + "|" + icon.getName();
             CoverEntry cached = COVER_CACHE.get(key);
             if (cached != null && cached.mtime == mtime && cached.bitmap != null && !cached.bitmap.isRecycled()) {
                 return cached;
@@ -560,6 +601,13 @@ final class NxMainBridge implements NxHostActions {
         cfg.advancedCount = AdvancedSettings.count(a, id);
         cfg.canPrepare = Ondevice.isDump(new File(g.gameDir)) && prof != null;
         cfg.canPinShortcut = prof != null && Shortcuts.supported(a);
+        cfg.hasCustomCover = new File(PeanutsPrefs.iconsDir(a), id.toUpperCase(Locale.ROOT) + ".png").isFile();
+        if (prof != null && prof.options != null) {
+            for (Profile.Option opt : prof.options) {
+                cfg.profileOptions.add(new NxModels.ProfileOptionItem(
+                        opt.env, opt.label, opt.description, Prefs.gameOption(a, id, opt.env)));
+            }
+        }
         return cfg;
     }
 
@@ -764,6 +812,68 @@ final class NxMainBridge implements NxHostActions {
 
     @Override public void setGameExtraEnv(NxModels.GameItem item, String envText) {
         Prefs.gameEnv(a, item.titleId, envText);
+    }
+
+    @Override public void setGameOption(NxModels.GameItem item, String env, boolean val) {
+        Prefs.gameOption(a, item.titleId, env, val);
+    }
+
+    @Override public void pickGameCover(NxModels.GameItem item, Runnable onChanged) {
+        File custom = new File(PeanutsPrefs.iconsDir(a), item.titleId.toUpperCase(Locale.ROOT) + ".png");
+        List<String> labels = new ArrayList<>();
+        labels.add("Выбрать картинку из галереи…");
+        if (custom.isFile()) labels.add("Удалить свою обложку (сбросить)");
+        new dev.peanuts.ui.Sheet(a)
+                .setTitle("Обложка · " + item.name)
+                .setItems(labels.toArray(new String[0]), (d, w) -> {
+                    d.dismiss();
+                    if (w == 0) {
+                        a.openCoverPicker(item.titleId, () -> {
+                            CoverEntry ce = loadCoverCached(item.titleId);
+                            if (ce != null) { item.cover = ce.bitmap; item.accent = ce.accent; }
+                            if (onChanged != null) onChanged.run();
+                            a.refresh();
+                        });
+                    } else {
+                        custom.delete();
+                        COVER_CACHE.evictAll();
+                        item.cover = null;
+                        if (onChanged != null) onChanged.run();
+                        a.refresh();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    void savePickedCover(String titleId, android.net.Uri uri, Runnable onChanged) {
+        new Thread(() -> {
+            try (java.io.InputStream in = a.getContentResolver().openInputStream(uri)) {
+                if (in == null) return;
+                Bitmap raw = BitmapFactory.decodeStream(in);
+                if (raw == null) return;
+                int w = raw.getWidth(), h = raw.getHeight();
+                int side = Math.min(w, h);
+                Bitmap sq = Bitmap.createBitmap(raw, (w - side) / 2, (h - side) / 2, side, side);
+                Bitmap scaled = side > 512 ? Bitmap.createScaledBitmap(sq, 512, 512, true) : sq;
+                File target = new File(PeanutsPrefs.iconsDir(a), titleId.toUpperCase(Locale.ROOT) + ".png");
+                File dir = target.getParentFile();
+                if (dir != null && !dir.isDirectory()) dir.mkdirs();
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
+                    scaled.compress(Bitmap.CompressFormat.PNG, 95, out);
+                }
+                if (scaled != sq) scaled.recycle();
+                if (sq != raw) sq.recycle();
+                raw.recycle();
+                COVER_CACHE.evictAll();
+                UI.post(() -> {
+                    Toast.makeText(a, "Обложка игры обновлена", Toast.LENGTH_SHORT).show();
+                    if (onChanged != null) onChanged.run();
+                });
+            } catch (Throwable e) {
+                UI.post(() -> Toast.makeText(a, "Не удалось загрузить картинку: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }, "galaxynx-pick-cover").start();
     }
 
     @Override public void openGameAdvanced(NxModels.GameItem item, Runnable onChanged) {

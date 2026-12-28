@@ -46,6 +46,8 @@ public interface NxHostActions {
     void pickGameLanguage(NxModels.GameItem item, Runnable onChanged);
     void openGameLsfg(NxModels.GameItem item, Runnable onChanged);
     void setGameBool(NxModels.GameItem item, String key, boolean val);
+    void setGameOption(NxModels.GameItem item, String env, boolean val);
+    void pickGameCover(NxModels.GameItem item, Runnable onChanged);
     void setGameExtraEnv(NxModels.GameItem item, String envText);
     void openGameAdvanced(NxModels.GameItem item, Runnable onChanged);
     void resetGameSettings(NxModels.GameItem item, Runnable onChanged);
