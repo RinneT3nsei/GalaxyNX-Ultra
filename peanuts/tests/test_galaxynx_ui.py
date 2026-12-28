@@ -407,6 +407,10 @@ class GalaxyNxUiTest(unittest.TestCase):
         pack_srv = (APP / 'ondevice/java/dev/nxnative/android/PackService.java').read_text(encoding='utf-8')
         self.assertIn('isSelfSplitProfile(', pack_srv)
         self.assertIn('DM_SELF_SPLIT_DIR', pack_srv)
+        pack_j = (LAUNCHER / 'Pack.java').read_text(encoding='utf-8')
+        self.assertIn('prof.shaderTotal == 0', pack_j)
+        ondevice_j = (APP / 'ondevice/java/dev/nxnative/android/Ondevice.java').read_text(encoding='utf-8')
+        self.assertIn('isActiveRunning(', ondevice_j)
 
 
 if __name__ == '__main__':

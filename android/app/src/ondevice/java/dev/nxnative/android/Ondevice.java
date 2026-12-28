@@ -77,6 +77,8 @@ final class Ondevice {
         }
     }
 
+    static boolean isActiveRunning(MainActivity a) { return panel != null && panel.a == a && panel.alive(); }
+
     static void pauseActive(MainActivity a) { if (panel != null && panel.a == a) panel.pauseJob("launcher"); }
     static void resumeActive(MainActivity a) { if (panel != null && panel.a == a && panel.job != null) panel.startService(panel.job); }
     static void manageActive(MainActivity a) { if (panel != null && panel.a == a) panel.manage(); }

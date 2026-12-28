@@ -214,9 +214,11 @@ final class NxMainBridge implements NxHostActions {
                     item.statusReason = Profile.missing(g.titleId, g.name);
                 } else {
                     BuildQueue.Item qi = q.of(g.titleId);
+                    MainActivity.Problem prob = a.evaluateProblem(g);
                     boolean isOndeviceRunning = activeOndevice != null
                             && g.titleId.equalsIgnoreCase(activeOndevice.titleId())
-                            && ("running".equals(activeOndevice.state()) || "paused".equals(activeOndevice.state()));
+                            && (("running".equals(activeOndevice.state()) && Ondevice.isActiveRunning(a))
+                                    || (("running".equals(activeOndevice.state()) || "paused".equals(activeOndevice.state())) && prob != null));
                     if (qi != null && qi.running()) {
                         item.status = NxModels.GameStatus.BUILDING;
                         java.util.Map<String, Object> snap = BuildPipeline.snapshot();
@@ -231,7 +233,6 @@ final class NxMainBridge implements NxHostActions {
                         item.statusLabel = "paused".equals(activeOndevice.state()) ? "Пауза · " + pct + "%" : "Сборка · " + pct + "%";
                         item.statusReason = activeOndevice.statusText(false);
                     } else {
-                        MainActivity.Problem prob = a.evaluateProblem(g);
                         if (prob == null) {
                             item.status = NxModels.GameStatus.READY;
                             item.statusLabel = "Готова";

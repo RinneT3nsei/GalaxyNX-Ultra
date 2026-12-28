@@ -291,10 +291,19 @@ final class Pack {
                 try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(lib, "r")) {
                     byte[] h = new byte[72];
                     r.readFully(h);
+                    st.put("game", new String(h, 40, 16, StandardCharsets.US_ASCII).replace("\0", "").trim());
                     st.put("inputs", new String(h, 56, 16, StandardCharsets.US_ASCII).replace("\0", "").trim());
                 } catch (IOException e2) {
                     return "The pack's shader library (" + lib + ") cannot be read: " + e2.getMessage();
                 }
+            }
+            // S24U: on-device self_split bring-up profiles (e.g. Switch 2) ship without a pre-baked shader_map.tsv
+            // (prof.shaderTotal == 0), so the phone generates shader_map.tsv from the dump and stamps dmsh_vk.lib
+            // with that split's inputs digest. Accept any readable v-<NX_DMSH_VK_CHAIN> library built for this titleId.
+            if (prof != null && prof.shaderTotal == 0) {
+                String libGame = st.get("game"), libInputs = st.get("inputs");
+                if ((libGame == null || libGame.isEmpty() || titleId.equalsIgnoreCase(libGame))
+                        && libInputs != null && !libInputs.isEmpty()) return null;
             }
             if (inputs.equals(st.get("inputs"))) return null;
             return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than " + (kit != null ? "its build kit's" : "this app's")
