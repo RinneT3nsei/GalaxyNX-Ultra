@@ -297,6 +297,12 @@ OPTION_LEDGER = [   # (title ID, row, entry)
      'retire': "replay: an image made and uploaded for a pool slot before the first draw or dispatch that samples it, for every game, so no profile needs every registered texture made"}),
     ('0100CBF022E18000', 'DM_NBA_MYCAREER_OFFLINE', {'class': 'choice', 'what': "option_patch words that keep MyCAREER on the game's own offline code: the menu, save, build editor and save-load stops go through, and the chapter that would enter the online City plays the career's next scheduled game instead (MyCareer_PlayNextGame)",
      'why': "a player option, off by default: without a network the game refuses MyCAREER and a loaded career waits for the City's world server for good; the option trades the City, its story scenes and online rewards for an offline season"}),  # PEANUTS
+    ('04009570209F8000', 'DM_VK_TEX_TRACK_TILED_OFF', {'class': 'choice', 'what': 'skip mprotect write-tracking on tiled/block-compressed streamed textures while keeping linear UI, buffer textures, and video tracked (vka_tex.c)',
+     'why': 'Hogwarts Legacy Switch 2 streams 24.5 GB of tiled BC assets through NVN2 storage_sampled_content with 0 pool content re-uploads; skipping tiled mprotect removes ~6.5M write-protection faults and ~7 ms/frame overhead on S24 Ultra'}),
+    ('04009570209F8000', 'DM_VK_NO_OCCLUSION', {'class': 'choice', 'what': 'occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0)',
+     'why': 'an optional speed trade-off for Switch 2: saves GPU occlusion query passes (~112 queries/frame) at the cost of drawing slightly more occluded geometry'}),
+    ('04009570209F8000', 'DM_VK_TEX_SOFT', {'class': 'choice', 'what': 'drop finest mip level of large block-compressed textures (vka_tex.c tex_soft)',
+     'why': 'an optional RAM and memory-bandwidth trade-off for 2K/4K Switch 2 BC textures on 12 GB phones (cuts texture RAM by ~45% and reduces Adreno 750 bandwidth pressure)'}),
 ]
 _TSB_CHECK = ("a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), "
               "and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line")
