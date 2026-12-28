@@ -16,16 +16,17 @@ layout(set = 0, binding = 2) uniform highp sampler2D YCoCgColor;
 layout(set = 0, binding = 3) uniform highp sampler2D PrevMotionDepthAlphaBuffer;
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D MotionDepthClipAlphaBuffer;
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D LumaHistory;
-layout(push_constant) uniform P { vec2 renderSize; vec2 renderSizeRcp; vec2 mvs; float kfov; float reset; ivec2 cbase; float vrej; float vlo; float vk; } p;
-float PD(ivec2 q) { return texelFetch(PrevMotionDepthAlphaBuffer, clamp(q, ivec2(0), ivec2(p.renderSize) - 1), 0).z; }
+layout(push_constant) uniform P { vec2 renderSize; vec2 renderSizeRcp; vec2 mvs; float kfov; float reset; ivec2 cbase; float vrej; float vlo; float vk; int mvFullRes; } p;
+float sanf(float x) { return (isnan(x) || isinf(x)) ? 0.0 : x; }
+float PD(ivec2 q) { return clamp(sanf(texelFetch(PrevMotionDepthAlphaBuffer, clamp(q, ivec2(0), ivec2(p.renderSize) - 1), 0).z), 0.0, 1.0); }
 void main()
 {
     ivec2 ip = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(ip, ivec2(p.renderSize)))) return;
     vec2 ViewportUV = (vec2(ip) + vec2(0.5)) * p.renderSizeRcp;
-    float luma_reference = texelFetch(YCoCgColor, ip, 0).x;
+    float luma_reference = clamp(sanf(texelFetch(YCoCgColor, ip, 0).x), 0.0, 1.0);
     vec4 mda = texelFetch(MotionDepthAlphaBuffer, ip, 0);
-    float depth = mda.z; float alphamask = mda.w; vec2 motion = mda.xy;
+    float depth = clamp(sanf(mda.z), 0.0, 1.0); float alphamask = sanf(mda.w); vec2 motion = clamp(vec2(sanf(mda.x), sanf(mda.y)), vec2(-4.0), vec2(4.0));
     vec2 PrevUV = vec2(-0.5 * motion.x + ViewportUV.x, -0.5 * motion.y + ViewportUV.y);
     vec2 pf = PrevUV * p.renderSize - 0.5; ivec2 ib = ivec2(floor(pf)); vec2 fr = pf - floor(pf);
     float depthclip = 0.0;
@@ -54,7 +55,8 @@ void main()
         }
         depthclip = max(depthclip, clamp((dv - p.vlo) * p.vk, 0.0, 1.0) * p.vrej);
     }
-    vec2 prev_luma_diff = p.reset != 0.0 ? vec2(0.0) : texelFetch(PrevLumaHistory, clamp(ib, ivec2(0), ivec2(p.renderSize) - 1), 0).xy;
+    vec2 prev_luma_raw = p.reset != 0.0 ? vec2(0.0) : texelFetch(PrevLumaHistory, clamp(ib, ivec2(0), ivec2(p.renderSize) - 1), 0).xy;
+    vec2 prev_luma_diff = vec2(sanf(prev_luma_raw.x), sanf(prev_luma_raw.y));
     bool enable = false;
     if (depthclip + p.reset < 0.1) enable = all(greaterThanEqual(PrevUV, vec2(0.0))) && all(lessThanEqual(PrevUV, vec2(1.0)));
     float luma_diff = luma_reference - prev_luma_diff.x;

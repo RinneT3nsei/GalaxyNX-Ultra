@@ -12,8 +12,13 @@
 // 0 = not done (no push descriptors, a pipeline or work image failed, no depth or motion for GSR2, the output format cannot be blitted): the caller's bilinear blit
 #if defined(__ANDROID__)
 #include "vka.h"
+#ifdef NX_GEN_DLSS_SPV
+#include "vka_dlss_fsr_gen.h"
+#include "vka_gsr2_spv_gen.h"
+#else
 #include "vka_dlss_fsr.h"
 #include "gsr2/vka_gsr2_spv.h"
+#endif
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -200,8 +205,11 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             if (!wimg_get(cb, &D.e, ow, oh) || !wimg_get(cb, &D.r, ow, oh)) return 0;
             if (D.lmode != 3) f = 1;   // a switch back into GSR2 starts the history again
             vka_barrier(cb);
-            if (D.lmode != 3) VLOG("DLSS stand-in: GSR2 depth VkFormat %d %ux%u, motion VkFormat %d %ux%u, colour VkFormat %d %ux%u, mv scale %.1f %.1f, flags %#x",
-                                    di->f.vk, di->w, di->h, mi->f.vk, mi->w, mi->h, s->f.vk, s->w, s->h, o->mv[0], o->mv[1], o->flags);
+            // NGX MVLowRes (flags & 2): when 0 and the motion texture is larger than render size (e.g. UE4 Switch 2 1920x1080 motion with 960x540 colour),
+            // sample across the full motion texture and scale motion vectors by its dimensions instead of render size
+            int mv_full = !(o->flags & 2u) && (mi->w > (uint32_t)iw || mi->h > (uint32_t)ih);
+            if (D.lmode != 3) VLOG("DLSS stand-in: GSR2 depth VkFormat %d %ux%u, motion VkFormat %d %ux%u (%s), colour VkFormat %d %ux%u, mv scale %.1f %.1f, flags %#x",
+                                    di->f.vk, di->w, di->h, mi->f.vk, mi->w, mi->h, mv_full ? "full-res" : "low-res", s->f.vk, s->w, s->h, o->mv[0], o->mv[1], o->flags);
             // The tune: DM_VK_GSR2_TUNE when set (0..7, dev A/B), else the clarity step (the launcher's Motion clarity slider, DM_VK_GSR2_CLARITY 0..4, default 2 = m2)
             int ti = VKA_ENV("DM_VK_GSR2_TUNE", -1), cl = VKA_ENV("DM_VK_GSR2_CLARITY", 2); cl = cl < 0 ? 0 : cl > 4 ? 4 : cl;
             if (ti < 0 || ti >= G_NT) ti = G_CLARITY0 + cl;
@@ -216,10 +224,11 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
                 VLOG("DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
                      "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f",
                      T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
-            float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)iw * sg, (o->mv[1] ? o->mv[1] : 1.0f) / (float)ih * sg};
+            float mvw = mv_full ? (float)mi->w : (float)iw, mvh = mv_full ? (float)mi->h : (float)ih;
+            float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / mvw * sg, (o->mv[1] ? o->mv[1] : 1.0f) / mvh * sg};
             float rst = (o->reset || f) ? 1.0f : 0.0f;
-            struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk, pad[19]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
-                T.vrej, T.vlo, T.vk, {0}};
+            struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk; int32_t mv_full; float pad[18]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
+                T.vrej, T.vlo, T.vk, mv_full, {0}};
             int m = D.m ^ 1;
             { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GCONV, in, sm, D.ycc.view, D.mda[m].view, &pc3, iw, ih); }
             { VkImageView in[4] = {D.luma[m ^ 1].view, D.mda[m].view, D.ycc.view, D.mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GACT, in, sm, D.mdc.view, D.luma[m].view, &pc3, iw, ih); }

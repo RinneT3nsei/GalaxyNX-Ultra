@@ -31,6 +31,42 @@ set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
 # Galaxy S24 Ultra (Snapdragon 8 Gen 3, Cortex-X4 + Cortex-A720 + Cortex-A520, ARMv9.2-A) target flags for C/C++
 set(S24U_FLAGS -march=armv8.6-a+lse+dotprod+i8mm+fp16+crypto+crc -mtune=cortex-x4 -mno-outline-atomics -ffunction-sections -fdata-sections)
 
+# Recompile GSR2 / FSR1 DLSS stand-in compute shaders from GLSL using NDK glslc when present
+find_program(NX_GLSLC NAMES glslc
+  PATHS
+    "${ANDROID_NDK}/shader-tools/linux-x86_64"
+    "${ANDROID_NDK}/shader-tools/darwin-x86_64"
+    "${ANDROID_NDK}/shader-tools/windows-x86_64"
+    "$ENV{ANDROID_NDK_HOME}/shader-tools/linux-x86_64"
+    "$ENV{ANDROID_NDK_HOME}/shader-tools/darwin-x86_64"
+    "$ENV{ANDROID_NDK_HOME}/shader-tools/windows-x86_64"
+  NO_CMAKE_FIND_ROOT_PATH)
+set(DLSS_SPV_DEPS)
+set(DLSS_SPV_DEF)
+if(NX_GLSLC)
+  message(STATUS "DLSS/GSR2 shaders: compiling from GLSL with ${NX_GLSLC}")
+  set(GSR2_SPV_H ${GEN}/vka_gsr2_spv_gen.h)
+  set(FSR_SPV_H ${GEN}/vka_dlss_fsr_gen.h)
+  add_custom_command(OUTPUT ${GSR2_SPV_H} ${FSR_SPV_H}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/gen_dlss_spv.py "${NX_GLSLC}" "${ROOT}" "${GSR2_SPV_H}" "${FSR_SPV_H}"
+    DEPENDS
+      ${CMAKE_CURRENT_SOURCE_DIR}/gen_dlss_spv.py
+      ${GFX}/vk_android/gsr2/gsr2_convert.comp
+      ${GFX}/vk_android/gsr2/gsr2_activate.comp
+      ${GFX}/vk_android/gsr2/gsr2_upscale.comp
+      ${GFX}/vk_android/fsr/dlss_prep.comp
+      ${GFX}/vk_android/fsr/dlss_easu.comp
+      ${GFX}/vk_android/fsr/dlss_rcas.comp
+      ${GFX}/vk_android/fsr/dlss_copy.comp
+      ${GFX}/vk_android/fsr/dlss_srgb.h
+    COMMENT "compiling GSR2 and DLSS/FSR1 SPIR-V shaders")
+  add_custom_target(dlss_spv_gen DEPENDS ${GSR2_SPV_H} ${FSR_SPV_H})
+  set(DLSS_SPV_DEPS ${GSR2_SPV_H} ${FSR_SPV_H})
+  set(DLSS_SPV_DEF NX_GEN_DLSS_SPV=1)
+else()
+  message(WARNING "NX_GLSLC not found in NDK shader-tools: falling back to committed SPIR-V headers")
+endif()
+
 # Native ELF arm64 assembly sources
 set(ASM_OUT ${HOST}/entry.S ${GFX}/nvn/nvn_entry.S ${GFX}/nvn/nvn_thunks.S)
 
@@ -154,9 +190,12 @@ function(nxhost_add tgt game)
   add_custom_target(${tgt}_seed COMMAND ${Python3_EXECUTABLE} ${ROOT}/dm/games/game.py seed ${game} ${SEED_H} BYPRODUCTS ${SEED_H} COMMENT "prewarm seed ${game}")
   add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
   add_dependencies(${tgt} ${tgt}_seed)
-  target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
+  if(TARGET dlss_spv_gen)
+    add_dependencies(${tgt} dlss_spv_gen)
+  endif()
+  target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${GEN} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (dm/host/nup_image.h)
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
+  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG> ${DLSS_SPV_DEF})   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
   # S24 Ultra (Snapdragon 8 Gen 3): -O2 across host, NVN, LSFG, and Vulkan replay; preserve frame pointers, strict-aliasing safety, and __builtin_return_address(0)
   target_compile_options(${tgt} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-strict-aliasing -fno-omit-frame-pointer ${S24U_FLAGS} -flto=thin> -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
   file(GLOB VKA_C ${GFX}/vk_android/*.c ${GFX}/vk_android/lsfg/*.c ${GFX}/tex/*.c)
@@ -186,8 +225,11 @@ function(nxhost_add_generic tgt)
     DEPENDS ${PROFILE_DIR}/gen_runtime_profile.py ${ROOT}/dm/games/game.py
     COMMENT "generic host schema stamp")
   add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${PROFILE_DIR}/profile_rt.c ${SCHEMA_H})
+  if(TARGET dlss_spv_gen)
+    add_dependencies(${tgt} dlss_spv_gen)
+  endif()
   target_include_directories(${tgt} PRIVATE ${GEN_INC} ${GEN} ${PROFILE_DIR} ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})   # (the co-op module, as the per-title hosts)
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
+  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG> ${DLSS_SPV_DEF})   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
   target_compile_options(${tgt} PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -fno-strict-aliasing -fno-omit-frame-pointer ${S24U_FLAGS} -flto=thin> -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
   file(GLOB VKA_C ${GFX}/vk_android/*.c ${GFX}/vk_android/lsfg/*.c ${GFX}/tex/*.c)
   set_source_files_properties(${VKA_C} PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")

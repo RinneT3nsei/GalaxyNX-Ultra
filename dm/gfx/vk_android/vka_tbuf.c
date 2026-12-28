@@ -82,7 +82,27 @@ VkBufferView vka_tbuf_view(int id, int writes) {
 }
 
 // ---------- Images of buffer textures ----------
-typedef struct { uint64_t addr, bytes, last, copied_frame; uint32_t elems, w, h; int format, is2d, laid, dirty; VkImage img; vka_imem m; VkImageView v; } timg;
+// Compatible numeric-class twin format (0 float/unorm, 1 uint, 2 sint) of the same texel size, matching vka_tex.c class_twin
+VkFormat vka_tbuf_class_twin(VkFormat v, int cls) {
+    static const struct { VkFormat f[3]; } t[] = {
+        {{VK_FORMAT_R8_UNORM, VK_FORMAT_R8_UINT, VK_FORMAT_R8_SINT}}, {{VK_FORMAT_R8G8_UNORM, VK_FORMAT_R8G8_UINT, VK_FORMAT_R8G8_SINT}},
+        {{VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UINT, VK_FORMAT_R8G8B8A8_SINT}},
+        {{VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16_UINT, VK_FORMAT_R16_SINT}}, {{VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16_SINT}},
+        {{VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_UINT, VK_FORMAT_R16G16B16A16_SINT}},
+        {{VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_UINT, VK_FORMAT_R32_SINT}}, {{VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32_SINT}},
+        {{VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_UINT, VK_FORMAT_R32G32B32A32_SINT}},
+    };
+    if (cls < 0 || cls > 2) return VK_FORMAT_UNDEFINED;
+    for (size_t i = 0; i < sizeof t / sizeof *t; i++) for (int c = 0; c < 3; c++) if (t[i].f[c] == v) return t[i].f[cls];
+    if (v == VK_FORMAT_R16_UNORM || v == VK_FORMAT_R16_SNORM) return cls == 1 ? VK_FORMAT_R16_UINT : cls == 2 ? VK_FORMAT_R16_SINT : VK_FORMAT_UNDEFINED;
+    if (v == VK_FORMAT_R16G16_UNORM || v == VK_FORMAT_R16G16_SNORM) return cls == 1 ? VK_FORMAT_R16G16_UINT : cls == 2 ? VK_FORMAT_R16G16_SINT : VK_FORMAT_UNDEFINED;
+    if (VKA_ENV("DM_VK_UBWC_RAWVIEW", 1) && (v == VK_FORMAT_B10G11R11_UFLOAT_PACK32 || v == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 ||
+        v == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || v == VK_FORMAT_A2R10G10B10_UNORM_PACK32 ||
+        v == VK_FORMAT_B8G8R8A8_UNORM || v == VK_FORMAT_B8G8R8A8_SRGB || v == VK_FORMAT_R8G8B8A8_SRGB))
+        return cls == 1 ? VK_FORMAT_R32_UINT : cls == 2 ? VK_FORMAT_R32_SINT : VK_FORMAT_UNDEFINED;
+    return VK_FORMAT_UNDEFINED;
+}
+typedef struct { uint64_t addr, bytes, last, copied_frame; uint32_t elems, w, h; int format, is2d, laid, dirty; VkImage img; vka_imem m; VkImageView v[3]; VkFormat vf[3]; } timg;
 static timg g_i[NIMG]; static _Atomic int g_ni;
 void vka_tbuf_wrote(uint64_t addr, uint64_t n) {
     if (!atomic_load_explicit(&g_ni, memory_order_relaxed)) return;
@@ -92,7 +112,7 @@ void vka_tbuf_wrote(uint64_t addr, uint64_t n) {
 }
 static void destroy_img(void *a) {
     timg *x = a;
-    if (x->v) vk.vkDestroyImageView(V.dev, x->v, NULL);
+    for (int c = 0; c < 3; c++) if (x->v[c]) vk.vkDestroyImageView(V.dev, x->v[c], NULL);
     if (x->img) vk.vkDestroyImage(V.dev, x->img, NULL);
     if (x->m.dm) vka_imem_free(&x->m);
     free(x);
@@ -102,7 +122,7 @@ static void retire_img(const timg *x) {
     if (c) { *c = *x; vka_after(vka_fence_last() + 1, destroy_img, c); }
     else {
         vka_queue_idle();
-        if (x->v) vk.vkDestroyImageView(V.dev, x->v, NULL);
+        for (int k = 0; k < 3; k++) if (x->v[k]) vk.vkDestroyImageView(V.dev, x->v[k], NULL);
         if (x->img) vk.vkDestroyImage(V.dev, x->img, NULL);
         if (x->m.dm) { vka_imem m = x->m; vka_imem_free(&m); }
     }
@@ -127,14 +147,24 @@ static timg *img_make(const tb_t *t, int is2d) {   // (g_mu held)
         w = t->elems; h = 1;
         if (w > V.props.limits.maxImageDimension1D) { w = V.props.limits.maxImageDimension1D; VRED_ONCE("buffer texture of %u elements read as a 1D image: only its first %u (the device's 1D images)", t->elems, w); }
     }
-    int mut = t->f.vk != t->f.view;   // PEANUTS: #503
-    VkFormat fls[2] = {t->f.vk, t->f.view};
-    VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .viewFormatCount = 2, .pViewFormats = fls};
+    VkFormat fls[5]; uint32_t nfl = 0;
+    fls[nfl++] = t->f.vk;
+    if (t->f.view != t->f.vk) fls[nfl++] = t->f.view;
+    for (int c = 0; c < 3; c++) {
+        VkFormat tw = vka_tbuf_class_twin(t->f.vk, c);
+        if (tw != VK_FORMAT_UNDEFINED) {
+            uint32_t j = 0; while (j < nfl && fls[j] != tw) j++;
+            if (j == nfl && nfl < 5) fls[nfl++] = tw;
+        }
+    }
+    int mut = nfl > 1;
+    VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .viewFormatCount = nfl, .pViewFormats = fls};
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = mut && VKA_ENV("DM_VK_UBWC", 1) ? &fli : NULL,
                             .flags = mut ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0, .imageType = is2d ? VK_IMAGE_TYPE_2D : VK_IMAGE_TYPE_1D,
                             .format = t->f.vk, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
-    timg x = {t->addr, t->bytes, 0, 0, t->elems, w, h, t->format, is2d, 0, 1, VK_NULL_HANDLE, {0}, VK_NULL_HANDLE};
+    int have = t->f.kind == 1 ? 1 : t->f.kind == 2 ? 2 : 0;
+    timg x = {t->addr, t->bytes, 0, 0, t->elems, w, h, t->format, is2d, 0, 1, VK_NULL_HANDLE, {0}, {VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE}, {0, 0, 0}};
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &x.img);
     if (!r) {
         VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(V.dev, x.img, &mr);
@@ -144,12 +174,13 @@ static timg *img_make(const tb_t *t, int is2d) {   // (g_mu held)
     if (!r) {
         VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = x.img, .viewType = is2d ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_1D, .format = t->f.view,
                                     .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-        r = vk.vkCreateImageView(V.dev, &vi, NULL, &x.v);
+        r = vk.vkCreateImageView(V.dev, &vi, NULL, &x.v[have]);
+        if (!r) x.vf[have] = t->f.view;
     }
     if (r) {
         static _Atomic int k; if (atomic_fetch_add(&k, 1) < 8) VRED("buffer texture ID %d (%u elements, VkFormat %d): its %s image %ux%u could not be made (%d): not bound", t->id, t->elems, t->f.vk, is2d ? "2D" : "1D", w, h, r);
         x.laid = 0;
-        if (x.v) vk.vkDestroyImageView(V.dev, x.v, NULL);
+        for (int c = 0; c < 3; c++) if (x.v[c]) vk.vkDestroyImageView(V.dev, x.v[c], NULL);
         if (x.img) vk.vkDestroyImage(V.dev, x.img, NULL);
         if (x.m.dm) vka_imem_free(&x.m);
         return NULL;
@@ -208,9 +239,21 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
 VkImageView vka_tbuf_image_view(int id, uint8_t dim, VkFormat *actual) {   // PEANUTS
     tb_t t; int is2d;
     if (!shape(dim, &is2d) || !tb_of(id, &t)) return VK_NULL_HANDLE;
+    int want = dim & DMSH_VK_DIM_SINT ? 2 : dim & DMSH_VK_DIM_UINT ? 1 : 0;
+    int have = t.f.kind == 1 ? 1 : t.f.kind == 2 ? 2 : 0;
+    VkFormat fmt = want == have ? t.f.view : vka_tbuf_class_twin(t.f.vk, want);
+    if (fmt == VK_FORMAT_UNDEFINED) return VK_NULL_HANDLE;
     pthread_mutex_lock(&g_mu);
     timg *x = img_find(&t, is2d); VkImageView v = VK_NULL_HANDLE;
-    if (x && x->copied_frame) { x->last = vka_frame(); v = x->v; if (actual) *actual = t.f.view; }   // PEANUTS: img_make's VkImageViewCreateInfo::format
+    if (x && x->copied_frame) {
+        if (!x->v[want]) {
+            VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = x->img,
+                                        .viewType = is2d ? VK_IMAGE_VIEW_TYPE_2D : VK_IMAGE_VIEW_TYPE_1D, .format = fmt,
+                                        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+            if (!vk.vkCreateImageView(V.dev, &vi, NULL, &x->v[want])) x->vf[want] = fmt;
+        }
+        if (x->v[want]) { x->last = vka_frame(); v = x->v[want]; if (actual) *actual = x->vf[want]; }
+    }
     pthread_mutex_unlock(&g_mu);
     return v;
 }

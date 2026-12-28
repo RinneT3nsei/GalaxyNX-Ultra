@@ -1806,14 +1806,19 @@ static int tbuf_img_ask(int tid, uint8_t dim) {
     uint64_t addr; uint32_t elems; int format; vka_fmt f;
     if (!sw || !shape || !vka_tex_id_buffer(tid, &addr, &elems, &format) || !elems || !vka_fmt_of(format, &f) || f.bw != 1 || f.bh != 1 || f.kind >= 3 || !f.bpb) return 0;
     int want = dim & DMSH_VK_DIM_SINT ? 2 : dim & DMSH_VK_DIM_UINT ? 1 : 0, have = f.kind == 1 ? 1 : f.kind == 2 ? 2 : 0;
+    int cls_ok = want == have || vka_tbuf_class_twin(f.vk, want) != VK_FORMAT_UNDEFINED;
     int fits = (dim & DMSH_VK_DIM_MASK) != 1 || (elems + 16383) / 16384 <= V.props.limits.maxImageDimension2D;
     uint64_t bytes = (uint64_t)elems * f.bpb; VkBuffer b; VkDeviceSize o = 0;
     int placed = vka_gpu_addr_run(addr, bytes, &b, &o) >= bytes;   // PEANUTS: virtual pool texel buffers
-    int gw = vka_tex_gw_tbuf_pending(addr, bytes), ch = vka_tbuf_img_choice(sw, shape, want == have, fits, gw, placed, placed && !(o % f.bpb));
+    int grid = placed && !(o % f.bpb);
+    int gw = vka_tex_gw_tbuf_pending(addr, bytes), ch = vka_tbuf_img_choice(sw, shape, cls_ok, fits, gw, placed, grid);
     if (gw) {   // PEANUTS: the first time for each of 16 storage addresses, logged (texture IDs over the same storage come and go every frame)
         static uint64_t seen[16]; static int ns; int k = 0; while (k < ns && seen[k] != addr) k++;
-        if (k == ns && ns < 16) { seen[ns++] = addr; VLOG("tbuf gw: texture ID %d (%#llx, %llu bytes) read as an image while GPU stores into it are not done: %s", tid, (unsigned long long)addr,
-                                                          (unsigned long long)bytes, ch ? "through a copy the GPU makes" : "through the CPU's bytes all the same (the copy cannot be made or read)"); }
+        if (k == ns && ns < 16) { seen[ns++] = addr;
+            if (ch) VLOG("tbuf gw: texture ID %d (%#llx, %llu bytes) read as an image while GPU stores into it are not done: through a copy the GPU makes", tid, (unsigned long long)addr, (unsigned long long)bytes);
+            else VLOG("tbuf gw: texture ID %d (%#llx, %llu bytes, VkFormat %d want %d have %d) read as an image while GPU stores into it are not done: through the CPU's bytes all the same (%s%s%s%s)",
+                      tid, (unsigned long long)addr, (unsigned long long)bytes, (int)f.vk, want, have,
+                      !cls_ok ? "!cls " : "", !fits ? "!fits " : "", !placed ? "!placed " : "", placed && !grid ? "!grid" : ""); }
     }
     return ch;
 }

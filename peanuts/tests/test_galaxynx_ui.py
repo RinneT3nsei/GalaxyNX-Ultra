@@ -426,6 +426,17 @@ class GalaxyNxUiTest(unittest.TestCase):
         hle_nvn_c = (REPO / 'dm/gfx/nvn/hle_nvn.c').read_text(encoding='utf-8')
         self.assertIn('nvnDlssParametersGetInputSubrectangleSize', hle_nvn_c)
         self.assertIn('app_pool\t0x180000000', hl_s2)
+        self.assertIn('baseline\t3', hl_s2)
+        self.assertIn('fps_limit\t30', hl_s2)
+        gsr2_conv = (REPO / 'dm/gfx/vk_android/gsr2/gsr2_convert.comp').read_text(encoding='utf-8')
+        gsr2_up = (REPO / 'dm/gfx/vk_android/gsr2/gsr2_upscale.comp').read_text(encoding='utf-8')
+        self.assertIn('mvFullRes', gsr2_conv)
+        self.assertIn('isnan(', gsr2_conv)
+        self.assertIn('histBad', gsr2_up)
+        tbuf_c = (REPO / 'dm/gfx/vk_android/vka_tbuf.c').read_text(encoding='utf-8')
+        self.assertIn('vka_tbuf_class_twin(', tbuf_c)
+        cmake_host = (REPO / 'android/host/CMakeLists.txt').read_text(encoding='utf-8')
+        self.assertIn('gen_dlss_spv.py', cmake_host)
 
 
 if __name__ == '__main__':

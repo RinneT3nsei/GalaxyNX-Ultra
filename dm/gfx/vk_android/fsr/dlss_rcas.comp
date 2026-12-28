@@ -15,7 +15,11 @@ layout(push_constant) uniform P { uvec4 con0; ivec2 size; int itm; int enc; } pc
 const float RCAS_LIMIT = 0.25 - 1.0 / 16.0;   // FSR_RCAS_LIMIT
 const float TINY = 1.0 / 1048576.0;
 // Clamped: RCAS reads a 3x3 neighbourhood
-vec3 ld(ivec2 p) { return texelFetch(tex, clamp(p, ivec2(0), pc.size - 1), 0).rgb; }
+float sanf(float x) { return (isnan(x) || isinf(x)) ? 0.0 : x; }
+vec3 ld(ivec2 p) {
+    vec3 v = texelFetch(tex, clamp(p, ivec2(0), pc.size - 1), 0).rgb;
+    return clamp(vec3(sanf(v.r), sanf(v.g), sanf(v.b)), vec3(0.0), vec3(1.0));
+}
 float rmax3(float a, float b, float c) { return max(a, max(b, c)); }
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);

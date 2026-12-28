@@ -2274,8 +2274,12 @@ static int fb_kinds(void) {   // bit 1 shader, bit 2 texture; 0 off
         while (mf && fgets(ml, sizeof ml, mf)) if (sscanf(ml, "MemTotal: %lld kB", &kb) == 1) break;
         if (mf) fclose(mf);
         const char *g = getenv("DM_MEM_FILEBACK_RAM_GB"); long long lim = (g && *g ? atoll(g) : 9) << 20;   // PEANUTS
-        on = !kb || kb < lim;
-        if (!on) VLOG("file-backed pools: off by default, %.1f GiB of RAM (DM_MEM_FILEBACK=1 or the RAM saver turns them on; DM_MEM_FILEBACK_RAM_GB=%lld)", kb / 1048576.0, lim >> 20);
+        // GalaxyNX S24U: Switch 2 profiles with >4 GiB app_pool (e.g. Hogwarts Legacy Switch 2 at 6 GiB) exceed 10-12 GiB total RAM
+        // alongside Vulkan images/pools; file-backing unplaced shader-code pools lets the kernel drop clean pages instead of zRAM thrashing
+        int big_pool = (uint64_t)DM_GAME_APP_POOL > (4ull << 30);
+        on = !kb || kb < lim || big_pool;
+        if (big_pool && kb >= lim) VLOG("file-backed pools: enabled for large Switch 2 app_pool (%.2f GiB) on %.1f GiB RAM (DM_MEM_FILEBACK=0 turns them off)", (double)DM_GAME_APP_POOL / (1ull << 30), kb / 1048576.0);
+        else if (!on) VLOG("file-backed pools: off by default, %.1f GiB of RAM (DM_MEM_FILEBACK=1 or the RAM saver turns them on; DM_MEM_FILEBACK_RAM_GB=%lld)", kb / 1048576.0, lim >> 20);
     }
     v = 0;
     if (on) { const char *ks = k && *k ? k : "shader"; v = (strstr(ks, "shader") ? 1 : 0) | (strstr(ks, "texture") ? 2 : 0);
