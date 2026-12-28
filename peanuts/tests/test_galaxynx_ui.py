@@ -418,7 +418,7 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('dm_sdk_module()', hle_os_c)
         log_prov = (LAUNCHER / 'LogProvider.java').read_text(encoding='utf-8')
         self.assertIn('PREWARM = ".prewarm.zip"', log_prov)
-        hub_j = (UI / 'NxGameHub.java').read_text(encoding='utf-8')
+        hub_j = (NX_UI / 'NxGameHub.java').read_text(encoding='utf-8')
         self.assertIn('host.shareGamePrewarm(game)', hub_j)
 
 
