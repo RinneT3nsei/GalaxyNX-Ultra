@@ -751,16 +751,16 @@ final class Nup {
                 if (p == null) continue;
                 try {
                     if (out.version == null) {
-                        Node nf = find(p, "control/control.nacp");
+                        Node nf = lookup(p, "control/control.nacp");
                         if (nf != null && !nf.dir && nf.size >= 0x3000 && nf.size <= 0x10000) {
                             byte[] nb = read(nf, -1);
                             Meta.parseNacpInto(out, nb, 0, nb.length);
                         }
                     }
                     if (out.icon == null) {
-                        Node ic = find(p, "control/icon_AmericanEnglish.dat");
+                        Node ic = lookup(p, "control/icon_AmericanEnglish.dat");
                         if (ic == null) {
-                            Node cdir = find(p, "control");
+                            Node cdir = lookup(p, "control");
                             if (cdir != null && cdir.dir) {
                                 for (Node ch : children(cdir)) {
                                     if (!ch.dir && ch.name.startsWith("icon_") && ch.name.endsWith(".dat")) { ic = ch; break; }
@@ -774,7 +774,7 @@ final class Nup {
                     }
                     if (out.icon == null) {
                         for (String sp : new String[] {"romfs/Phoenix/Content/Splash/Splash.bmp", "romfs/Phoenix/Content/Splash/Splash.png", "romfs/Phoenix/Content/Splash/Splash.jpg"}) {
-                            Node sn = find(p, sp);
+                            Node sn = lookup(p, sp);
                             if (sn != null && !sn.dir && sn.size > 0 && sn.size <= (4 << 20)) {
                                 byte[] sb = read(sn, -1);
                                 if (Meta.isIconImage(sb, 0, sb.length)) { out.icon = sb; break; }

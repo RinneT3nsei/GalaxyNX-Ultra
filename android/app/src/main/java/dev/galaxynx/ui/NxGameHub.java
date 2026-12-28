@@ -82,7 +82,7 @@ public final class NxGameHub extends FrameLayout {
             ilp.rightMargin = NxTheme.dp(c, 10);
             header.addView(iv, ilp);
         } else {
-            FrameLayout coverBtn = NxComponents.iconCircle(c, NxIcons.Glyph.GAMES, NxTheme.ACCENT, "Выбрать обложку",
+            FrameLayout coverBtn = NxComponents.iconCircle(c, NxIcons.Glyph.GRID, NxTheme.ACCENT, "Выбрать обложку",
                     v -> host.pickGameCover(game, this::refresh));
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
             ilp.rightMargin = NxTheme.dp(c, 10);
@@ -423,7 +423,7 @@ public final class NxGameHub extends FrameLayout {
                 "Тонкая настройка Vulkan и хоста", cfg.advancedCount == 0 ? "Авто" : cfg.advancedCount + " изм.",
                 v -> host.openGameAdvanced(game, this::refresh)));
         advCard.addView(NxComponents.divider(c));
-        advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.GAMES, "Обложка игры",
+        advCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.GRID, "Обложка игры",
                 "Выбрать картинку из галереи для карточки игры", cfg.hasCustomCover ? "Своя" : "Авто",
                 v -> host.pickGameCover(game, this::refresh)));
         advCard.addView(NxComponents.divider(c));
