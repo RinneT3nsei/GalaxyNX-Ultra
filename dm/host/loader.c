@@ -470,6 +470,11 @@ static uint64_t bind_sym(module_t *m, const Elf64_Sym *s, int *other, int *weak0
             static int nlog;
             if (nlog++ < 32) LOG("[audio] unhooked nn::audio stream import in %s: %s", m->name, nm);
         }
+        if (!s->st_shndx && !dm_is_sdk_module(m) && !strncmp(nm, "_ZN2nn5codec", 12)
+                && (strstr(nm, "HardwareOpus") || strstr(nm, "hwacod") || strstr(nm, "HardwareAudioCodec"))) {
+            static int nclog;
+            if (nclog++ < 32) LOG("[codec] unhooked nn::codec hw import in %s: %s", m->name, nm);
+        }
     }
     return v;
 }

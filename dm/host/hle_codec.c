@@ -351,3 +351,13 @@ HLE_FORCE("_ZN2nn5codec49GetHardwareOpusDecoderExecutingDecodeRequestCountEPKNS0
 HLE_FORCE("_ZN2nn5codec49GetHardwareOpusDecoderCompletedDecodeRequestCountEPKNS0_23HardwareOpusDecoderTypeE", "hwopus service; decoded frames not yet dequeued", int, h_codec_HwOpusCompleted, const void *gd) {
     return opus_count(gd, 2);
 }
+// Switch 2 (SDK 20.5.7+, Hogwarts Legacy Wwise AK::EventManager): HardwareOpusDecoderManagerType wraps hwacod::shim::HardwareAudioCodecManager;
+// our InitializeHardwareOpusDecoderManager hook replaces the manager state, so the inner shim pointer stays NULL and Execute decodes synchronously.
+// Any SDK wrapper calling UpdateProcessResult() on that NULL shim pointer is therefore already up to date.
+HLE_FORCE("_ZN2nn5codec6hwacod4shim25HardwareAudioCodecManager19UpdateProcessResultEv", "hwacod service (Switch 2); host ExecuteHardwareOpusDecoderDecoding already completed requests synchronously",
+          int, h_codec_HwAcodUpdateProcessResult, void *self) {
+    (void)self;
+    static _Atomic int once;
+    if (!atomic_exchange(&once, 1)) LOG("codec: hwacod::shim::HardwareAudioCodecManager::UpdateProcessResult hooked (no-op; host decodes synchronously)");
+    return 0;
+}

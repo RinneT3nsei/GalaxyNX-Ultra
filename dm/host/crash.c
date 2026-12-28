@@ -82,11 +82,22 @@ static void *watchdog_main(void *arg) {
     }
     return NULL;
 }
-static uint64_t strip_pac(uint64_t a) { return (a >> 48) ? (a & 0x0000ffffffffffffULL) : a; }
+static module_t *crash_module_of(uint64_t *ap) {
+    uint64_t a = *ap;
+    module_t *m = module_of((void *)a);
+    if (m) return m;
+    static const uint64_t masks[] = { 0x0000ffffffffffffULL, 0x000000ffffffffffULL, 0x0000007fffffffffULL };
+    for (size_t i = 0; i < sizeof masks / sizeof *masks; i++) {
+        uint64_t p = a & masks[i];
+        if (p == a) continue;
+        m = module_of((void *)p);
+        if (m) { *ap = p; return m; }
+    }
+    return NULL;
+}
 
 static void crash_sym_print(const char *tag, uint64_t a) {
-    module_t *m = module_of((void *)a);
-    if (!m && (a >> 48)) { a = strip_pac(a); m = module_of((void *)a); }
+    module_t *m = crash_module_of(&a);
     if (!m || !m->symtab || !m->strtab || !m->nsym) return;
     uint64_t rel = a - (uint64_t)m->base, best_v = 0;
     const char *best_n = NULL;
@@ -105,8 +116,7 @@ static void crash_sym_print(const char *tag, uint64_t a) {
 void crash_off(const char *tag, uint64_t a) {   // Also used by diag.c
 #define off crash_off
 
-    module_t *m = module_of((void *)a);
-    if (!m && (a >> 48)) { uint64_t p = strip_pac(a); module_t *mp = module_of((void *)p); if (mp) { m = mp; a = p; } }
+    module_t *m = crash_module_of(&a);
     Dl_info di;
     if (m) fprintf(stderr, " %s%s%s+%#llx", tag, *tag ? "=" : "", m->name, a - (uint64_t)m->base);
     else if (dladdr((void *)a, &di) && di.dli_sname) fprintf(stderr, " %s%s%s+%#lx", tag, *tag ? "=" : "", di.dli_sname, (unsigned long)(a - (uint64_t)di.dli_saddr));
