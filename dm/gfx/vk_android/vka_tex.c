@@ -2423,6 +2423,16 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     if (env > 0) g_psi.pressed = 0;   // (DM_VK_IMG_LIMIT_MB replaces the limit: pressure is not measured, so its state must not stay pressed: 15-frame updates, no margin)
     int was = g_psi.pressed, pressed = env <= 0 ? vktl_psi_update(&g_psi, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
+    // GalaxyNX S24U: Switch 2 profiles with >4 GiB app_pool (e.g. Hogwarts Legacy Switch 2 at 6 GiB) already use ~5 GiB for guest alias + placed pools.
+    // On <=12 GiB phones where Android PSI stays unread/quiet until lmkd kills the process, letting the image cache grow to 3.5+ GiB (28k images) triggers
+    // heavy zRAM swap thrashing (175 ms/frame recording) and oom-android. Cap automatic image cache to 1536 MiB (or working set + 128 MiB up to 2048 MiB) unless DM_VK_IMG_LIMIT_MB is set.
+    int s2_cap = 0;
+    if (env <= 0 && (uint64_t)DM_GAME_APP_POOL > (4ull << 30) && in.mem_total && in.mem_total <= VKTL_12GB) {
+        uint64_t cap = 1536 * VKTL_MIB;
+        uint64_t ws_cap = in.ws_bytes + 128 * VKTL_MIB;
+        if (ws_cap > cap) cap = ws_cap > 2048 * VKTL_MIB ? 2048 * VKTL_MIB : ws_cap;
+        if (lim > cap) { lim = cap; s2_cap = 1; }
+    }
     // The state vktl_pressure_limit gives RAM back in, and so the one vktl_evictable may take a GPU-written image in: the policy's own shrink mark, not a literal. With the
     // pressure term off there is no such state, so the gate stays shut, as the build before this rule had it
     g_psi_shrink = env <= 0 && cfg.psi == 1 && pressed && in.psi_some10 >= cfg.shrink;
@@ -2438,8 +2448,8 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     static _Atomic int nl;
     if ((!old || d >= 512 * VKTL_MIB) && atomic_fetch_add(&nl, 1) < 16) {
         if (env > 0) VLOG("image cache limit %llu MiB (DM_VK_IMG_LIMIT_MB; images %.0f MiB)", (unsigned long long)(lim >> 20), imgs / 1048576.0);
-        else VLOG("image cache limit %llu MiB: images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB (reserve %.0f), image heap %.0f MiB, budget %.0f MiB, usage %.0f MiB%s",
-                  (unsigned long long)(lim >> 20), imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0,
+        else VLOG("image cache limit %llu MiB%s: images %.0f MiB, MemTotal %.0f MiB, MemAvailable %.0f MiB (reserve %.0f), image heap %.0f MiB, budget %.0f MiB, usage %.0f MiB%s",
+                  (unsigned long long)(lim >> 20), s2_cap ? " (Switch 2 12GB cap)" : "", imgs / 1048576.0, in.mem_total / 1048576.0, in.mem_avail / 1048576.0, vktl_reserve(in.mem_total, &cfg, pressed) / 1048576.0,
                   in.heap_size / 1048576.0, in.heap_budget / 1048576.0, in.heap_usage / 1048576.0, V.mem_budget ? "" : " (no VK_EXT_memory_budget)");
     }
     img_diag(&in, lim, imgs, &cfg, pressed);

@@ -48,7 +48,7 @@ shader_note	Hogwarts Legacy Switch 2 shaders (self_split on-device bring-up)
 tbuf_copy	off
 # S24U: default-gate epoch 3 enables DM_VK_IMG_DEAD, DM_VK_TEX_LINGER_FRESH, DM_VK_REUP_SAME, DM_VK_UB_INC, DM_VK_IMG_GPU_ONCE, DM_VK_IMG_DECL_REMAKE
 baseline	3
-# S24U: present-only 30 FPS default keeps GPU inside 33.3 ms budget and avoids thermal 2 / 629 MHz throttling (40 / 60 FPS selectable in Game Settings)
-fps_limit	30
+# S24U: UE4 steps by elapsed real time; present_interval display ignores the game's 30 fps interval=2 lock so the launcher's FPS cap (30 / 40 / 45 / 60 fps) works at full range
+present_interval	display
 fps_limit_present	1
 fps_owned_default	1
