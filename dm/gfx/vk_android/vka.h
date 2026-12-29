@@ -626,6 +626,7 @@ vka_pck_ent *vka_shader_made(size_t *n);             // the game library's shade
 unsigned vka_shader_lib_differs(void);   // what the loaded library's modules do otherwise than this host's ABI (vka_abi_compat.h VKA_ABI_*; 0 = nothing, or none loaded yet)
 int vka_shader_lib_has(uint64_t key);       // key is an entry of the game's library
 int vka_shader_lib_stage_keys(int stage, uint64_t *out, int max);   // PEANUTS: the library's keys of one stage (count; -1 no library)
+uint64_t vka_shader_lib_simple_fs(void);   // GalaxyNX S24U: simplest fragment shader key in dmsh_vk.lib for fast VS prewarm cover pairing
 unsigned vka_shader_imgdecl_count(void);   // PEANUTS: shaders made so far that declare a shader image's format (vka_shader.c; the ctl stats line)
 unsigned vka_shader_dyn_count(int proven);   // shaders with dynamic texture handle arrays made so far: 1 proven to read them from c2's tables, 0 not (vka_shader.c; the ctl stats line)
 unsigned vka_draw_imgdecl_fallbacks(void);   // PEANUTS: shader image bindings whose declared-format view could not be made and took the texture's own (vka_draw.c; the ctl stats line)

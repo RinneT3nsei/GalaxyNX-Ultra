@@ -584,7 +584,8 @@ final class NxMainBridge implements NxHostActions {
         cfg.stretch = Prefs.stretch(a, id);
         cfg.pinThreads = Prefs.pinThreads(a, id);
         cfg.psoAsync = Prefs.psoAsync(a, id);
-        cfg.psoPrepLabel = Prefs.PSO_PREP_SHORT[Prefs.psoPrepMode(a, id)];
+        int prepM = Prefs.psoPrepMode(a, id);
+        cfg.psoPrepLabel = Prefs.PSO_PREP_SHORT[prepM] + (Prefs.ownPsoPrepMode(a, id) ? "" : " (авто)");
         cfg.ramSaver = Prefs.ramSaver(a, id);
         cfg.classicPasses = Prefs.classicPasses(a, id);
         cfg.instancedDraws = Prefs.instancedDraws(a, id);

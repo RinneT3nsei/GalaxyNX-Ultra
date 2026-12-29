@@ -1150,6 +1150,21 @@ int vka_shader_lib_stage_keys(int stage, uint64_t *out, int max) {
     pthread_mutex_unlock(&g_mu);
     return ok ? n : -1;
 }
+// GalaxyNX S24U: pick the simplest fragment shader key in dmsh_vk.lib (zero flags, fewest bindings, smallest SPIR-V) for fast VS-only prewarm cover pairing
+uint64_t vka_shader_lib_simple_fs(void) {
+    pthread_mutex_lock(&g_mu); int ok = lib_load(); uint64_t best = 0; uint32_t best_score = UINT32_MAX;
+    if (ok) {
+        for (uint32_t i = 0; i < g_lib.h->entry_count; i++) {
+            const dmsh_vk_entry *e = &g_lib.ent[i];
+            if (e->stage != DMSH_VK_STAGE_FS || !e->mod_count) continue;
+            uint32_t msz = g_lib.mod[e->mod].size;
+            uint32_t score = (e->flags ? 1000000u : 0u) + (uint32_t)e->bind_count * 1000u + (msz < 999999u ? msz : 999999u);
+            if (score < best_score) { best_score = score; best = e->key; }
+        }
+    }
+    pthread_mutex_unlock(&g_mu);
+    return best;
+}
 int vka_shader_lib_has(uint64_t key) { pthread_mutex_lock(&g_mu); int ok = lib_load(); pthread_mutex_unlock(&g_mu); const vka_shlib *L; return ok && lib_find(key, &L) != NULL; }   // PEANUTS: lib_find
 int vka_shader_memu_key(uint64_t key) {
     pthread_mutex_lock(&g_mu); int ok = lib_load(); pthread_mutex_unlock(&g_mu);

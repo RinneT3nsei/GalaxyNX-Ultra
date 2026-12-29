@@ -2071,14 +2071,16 @@ static void pcl_open(void) {
                                    "(vertex output padding, not programs the game draws; DM_VK_PSO_PREP_COVER=0)", all_pairs - g_npairs, all_pairs, ncps);
     g_pairs = g_npairs + nq + nm ? calloc(g_npairs + nq + nm, sizeof *g_pairs) : NULL; if (!g_pairs) g_npairs = nq = nm = 0;
     if (lib_npairs && g_pairs) {
+        uint64_t cover_fs = prep_lib == 1 ? vka_shader_lib_simple_fs() : 0;
+        if (!cover_fs) cover_fs = lib_fs[0];
         for (size_t i = 0; i < lib_npairs; i++) {
             uint64_t vk_k = lib_vs[i % (size_t)lib_nvs];
-            uint64_t fk_k = prep_lib == 2 ? lib_fs[i % (size_t)lib_nfs] : lib_fs[0];
+            uint64_t fk_k = prep_lib == 2 ? lib_fs[i % (size_t)lib_nfs] : cover_fs;
             for (int b = 7; b >= 0; b--) { g_pairs[i].p.md[0][b] = (uint8_t)(vk_k & 0xff); vk_k >>= 8; g_pairs[i].p.md[1][b] = (uint8_t)(fk_k & 0xff); fk_k >>= 8; }
             g_pairs[i].p.n = 2; g_pairs[i].p.samples = 1;
         }
         uint64_t lh = fnv(lib_vs, (size_t)lib_nvs * sizeof *lib_vs, 1469598103934665603ull ^ (uint64_t)prep_lib);
-        g_pairs_id = fnv(lib_fs, (prep_lib == 2 ? (size_t)lib_nfs : 1u) * sizeof *lib_fs, lh);
+        g_pairs_id = prep_lib == 2 ? fnv(lib_fs, (size_t)lib_nfs * sizeof *lib_fs, lh) : fnv(&cover_fs, sizeof cover_fs, lh);
     } else {
         for (size_t i = 0; i < g_npairs; i++) { memcpy(g_pairs[i].p.md[0], pd + 16 * i, 8); memcpy(g_pairs[i].p.md[1], pd + 16 * i + 8, 8); g_pairs[i].p.n = 2; g_pairs[i].p.samples = 1; }
         g_pairs_id = g_npairs ? fnv(pd, g_npairs * 16, 1469598103934665603ull) : 0;

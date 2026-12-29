@@ -747,7 +747,12 @@ static inline void chunk_check(void) {
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", VKA_CHUNK_PASS_DEFAULT);   // PEANUTS: the default above
-    if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
+    // GalaxyNX S24U: avoid mid-pass GMEM store+load flushes on multi-MRT deferred G-Buffer passes (>=3 color targets + depth);
+    // splitting a 4-MRT UE4 G-Buffer pass every 150 draws burns hundreds of MB/frame of LPDDR5X bandwidth and 18+ queue submits/frame on Adreno 750.
+    int mrt = 0;
+    if (S.has_rt) for (int ci = 0; ci < S.rt.n && ci < 8; ci++) if (S.rt.color[ci]) mrt++;
+    int eff_cp = (cp > 0 && mrt >= 3 && cp < 600) ? 600 : cp;
+    if (eff_cp > 0 && in >= (uint64_t)eff_cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
         if ((uint64_t)w * h >= (16ull << 20)) return;   // a 6400x6400 ink map costs ~400 MB to store and load on a tiler: never split it mid-pass for chunking
         if (VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("part split inside a pass of %ux%u%s", w, h, dep ? " with depth" : "");

@@ -665,12 +665,19 @@ final class Prefs {
             "Выкл (мгновенный запуск)"
     };
     static final String[] PSO_PREP_SHORT = {"Профиль", "Быстрый (VS)", "Полный (100%)", "Выкл"};
+    static int psoPrepDefault(String titleId) {
+        Profile p = Profile.of(titleId);
+        // Self-split Switch 2 profiles (no bundled shader_pairs.tsv) default to Fast VS prewarm (~25k, like Switch 1)
+        return p != null && p.shaderTotal == 0 ? PSO_PREP_FAST_VS : PSO_PREP_AUTO;
+    }
+    static boolean ownPsoPrepMode(Context c, String titleId) { return own(c, "vk_pso_prep_mode", titleId); }
     static int psoPrepMode(Context c, String titleId) {
-        int m = of(c).getInt(gameKey("vk_pso_prep_mode", titleId), PSO_PREP_AUTO);
-        return m < 0 || m >= PSO_PREP_SHORT.length ? PSO_PREP_AUTO : m;
+        int def = psoPrepDefault(titleId);
+        int m = of(c).getInt(gameKey("vk_pso_prep_mode", titleId), def);
+        return m < 0 || m >= PSO_PREP_SHORT.length ? def : m;
     }
     static void psoPrepMode(Context c, String titleId, int mode) {
-        if (mode == PSO_PREP_AUTO) of(c).edit().remove(gameKey("vk_pso_prep_mode", titleId)).commit();
+        if (mode == psoPrepDefault(titleId)) of(c).edit().remove(gameKey("vk_pso_prep_mode", titleId)).commit();
         else of(c).edit().putInt(gameKey("vk_pso_prep_mode", titleId), mode).commit();
     }
     /**

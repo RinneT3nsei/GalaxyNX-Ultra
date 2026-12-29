@@ -1003,9 +1003,9 @@ static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int 
     g_tf_rkey = g_tf_rule && ((rule_first && DM_GAME_TEX_DIRTY_UPLOAD) || (rule_mark && DM_GAME_TEX_FLUSH_UPLOAD));
     // No later CPU writes to follow: a pool the CPU cannot access, a virtual pool (its pages are not the storage's), storage outside every tracked pool, or tracking off
     int trk = VKA_ENV("DM_VK_TEX_TRACK", 1) != 0;   // live: textures made from now on
-    // GalaxyNX S24U: DM_VK_TEX_TRACK_TILED_OFF=1 skips mprotect write-tracking on tiled/BC streamed textures while keeping linear 2D UI, NVN_TEXTURE_TARGET_BUFFER, and video tracked
-    int tiled_off = VKA_ENV("DM_VK_TEX_TRACK_TILED_OFF", 0) != 0 && !linear && d->target != NVN_TEXTURE_TARGET_BUFFER;
-    if (tiled_off) { static _Atomic int logged; if (!atomic_exchange(&logged, 1)) VLOG("texture write-tracking off for tiled/BC textures (DM_VK_TEX_TRACK_TILED_OFF=1; linear 2D UI, buffer textures, and video stay tracked)"); }
+    // GalaxyNX S24U: DM_VK_TEX_TRACK_TILED_OFF=1 skips mprotect write-tracking on tiled/BC streamed textures and NVN_TEXTURE_TARGET_BUFFER textures (proven 0 CPU re-uploads vs 1,904 SIGSEGV/frame in UE4) while keeping linear 2D UI and video tracked
+    int tiled_off = VKA_ENV("DM_VK_TEX_TRACK_TILED_OFF", 0) != 0 && !linear;
+    if (tiled_off) { static _Atomic int logged; if (!atomic_exchange(&logged, 1)) VLOG("texture write-tracking off for tiled/BC and buffer textures (DM_VK_TEX_TRACK_TILED_OFF=1; linear 2D UI and video stay tracked)"); }
     if (want == ST_TRACK && !is_vid && (!trk || tiled_off || (pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) || !nvn_dirty_span(t->mem, t->L.size))) want = ST_FILL;
     if (want != ST_TRACK) g_tf_first = g_tf_rule = g_tf_rkey = 0;   // (texture follow: a fill does not follow)
     // Diagnostic DM_VK_ZEROLOG=<n>: the first n textures made as zero images whose storage holds data (virtual pools left out: their range may be reserved, inaccessible memory) (what they are, and whether their first use was a sample)
@@ -5651,7 +5651,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
         tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
         nvn_tex_layout(&t.d, &t.L);
         if (im->vtrack) { sparse_refresh(im, cb); g_reup++; n_up++; continue; }
-        int im_lin = (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0 || im->d.target == NVN_TEXTURE_TARGET_BUFFER;
+        int im_lin = (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0;
         if (!im->wt && !im->track && !(tiled_off_env && !im_lin && !im->is_video) && (im->span = nvn_dirty_span(t.mem, t.L.size))) { im->track = 1; trk_add(im); }
         if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb);
         g_reup++; n_up++;
