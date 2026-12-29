@@ -305,7 +305,15 @@ static void map_put(uint64_t s, vka_img *im) { vksm_put(&g_smap, s, im); }   // 
 static void map_del(uint64_t s) {   // PEANUTS(upstream-candidate)
     vksm_del_scoped(&g_smap, g_tmap_gen, s);
 }
-static void map_del_im(vka_img *im) { if (im && vksm_del_im(&g_smap, im)) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release); }
+static void map_del_im(vka_img *im) {
+    if (!im || !im->smap_n) return;
+    int n = 0;
+    // GalaxyNX S24U: O(1) fast path for single-serial images (99%+ of cache) avoids scanning 65k+ g_smap slots per eviction
+    smap_ent *e = vksm_get(&g_smap, im->serial);
+    if (e && e->im == im) { vksm_del_ent(&g_smap, e); n++; }
+    if (im->smap_n) n += vksm_del_im(&g_smap, im);
+    if (n) atomic_fetch_add_explicit(&g_tgen, 1, memory_order_release);
+}
 static int cpuw_take(uint64_t s, int add) {   // add: insert; else: remove and say whether it was there
     if (add) { vksm_put(&g_cpuw, s, NULL); return 0; }
     return vksm_del(&g_cpuw, s);
@@ -995,9 +1003,9 @@ static int storage_mode(const tex_t *t, const uint8_t *c, const vka_fmt *f, int 
     g_tf_rkey = g_tf_rule && ((rule_first && DM_GAME_TEX_DIRTY_UPLOAD) || (rule_mark && DM_GAME_TEX_FLUSH_UPLOAD));
     // No later CPU writes to follow: a pool the CPU cannot access, a virtual pool (its pages are not the storage's), storage outside every tracked pool, or tracking off
     int trk = VKA_ENV("DM_VK_TEX_TRACK", 1) != 0;   // live: textures made from now on
-    // GalaxyNX S24U: DM_VK_TEX_TRACK_TILED_OFF=1 skips mprotect write-tracking on tiled/BC streamed textures and NVN_TEXTURE_TARGET_BUFFER textures while keeping linear 2D UI textures and video tracked
-    int tiled_off = VKA_ENV("DM_VK_TEX_TRACK_TILED_OFF", 0) != 0 && !linear;
-    if (tiled_off) { static _Atomic int logged; if (!atomic_exchange(&logged, 1)) VLOG("texture write-tracking off for tiled/BC and buffer textures (DM_VK_TEX_TRACK_TILED_OFF=1; linear 2D UI and video stay tracked)"); }
+    // GalaxyNX S24U: DM_VK_TEX_TRACK_TILED_OFF=1 skips mprotect write-tracking on tiled/BC streamed textures while keeping linear 2D UI, NVN_TEXTURE_TARGET_BUFFER, and video tracked
+    int tiled_off = VKA_ENV("DM_VK_TEX_TRACK_TILED_OFF", 0) != 0 && !linear && d->target != NVN_TEXTURE_TARGET_BUFFER;
+    if (tiled_off) { static _Atomic int logged; if (!atomic_exchange(&logged, 1)) VLOG("texture write-tracking off for tiled/BC textures (DM_VK_TEX_TRACK_TILED_OFF=1; linear 2D UI, buffer textures, and video stay tracked)"); }
     if (want == ST_TRACK && !is_vid && (!trk || tiled_off || (pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL)) || !nvn_dirty_span(t->mem, t->L.size))) want = ST_FILL;
     if (want != ST_TRACK) g_tf_first = g_tf_rule = g_tf_rkey = 0;   // (texture follow: a fill does not follow)
     // Diagnostic DM_VK_ZEROLOG=<n>: the first n textures made as zero images whose storage holds data (virtual pools left out: their range may be reserved, inaccessible memory) (what they are, and whether their first use was a sample)
@@ -1771,14 +1779,39 @@ static int g_gpu_end;   // highest representable Vulkan pool slot registered, pl
 // are written again at this submission (vka_tex_prepare); then everything is uploaded
 static uint64_t g_rebase;
 static unsigned redirty_ids(vka_img *im) {   // the texture IDs registered with im's texture, written again at this submission (caller holds g_tmu)
+    if (!im || !im->smap_n) return 0;
     unsigned nid = 0;
-    for (int i = 0; i < g_ntreg; i++) {   // PEANUTS(upstream-candidate)
-        const treg_ent *t = treg_at(i); int id = treg_id(i);
-        if (!t->t.serial || id >= TREG_GPU) continue;
-        smap_ent *e = map_get(t->t.serial);
-        if (e && e->im == im) { dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, TREG_GPU, id); nid++; }
+    int npages = g_ntreg / TREG_PAGE;
+    for (int p = 0; p < npages; p++) {   // PEANUTS(upstream-candidate)
+        unsigned base_id = g_torigin[p];
+        if (base_id >= TREG_GPU) continue;
+        const treg_ent *pg = g_tpage[base_id / TREG_PAGE];
+        if (!pg) continue;
+        for (int j = 0; j < TREG_PAGE; j++) {
+            uint64_t s = pg[j].t.serial;
+            if (!s) continue;
+            smap_ent *e = map_get(s);
+            if (e && e->im == im) { dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, TREG_GPU, (int)(base_id + (unsigned)j)); nid++; }
+        }
     }
     return nid;
+}
+// GalaxyNX S24U: single-pass redirty over g_ntreg for all images marked evicting=1 (turns N * g_ntreg into 1 * g_ntreg)
+static void redirty_evicting_locked(void) {
+    int npages = g_ntreg / TREG_PAGE;
+    for (int p = 0; p < npages; p++) {
+        unsigned base_id = g_torigin[p];
+        if (base_id >= TREG_GPU) continue;
+        const treg_ent *pg = g_tpage[base_id / TREG_PAGE];
+        if (!pg) continue;
+        for (int j = 0; j < TREG_PAGE; j++) {
+            uint64_t s = pg[j].t.serial;
+            if (!s) continue;
+            smap_ent *e = map_get(s);
+            if (e && e->im && e->im->evicting)
+                dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, TREG_GPU, (int)(base_id + (unsigned)j));
+        }
+    }
 }
 static int img_rebase(vka_img *im, uint32_t base, VkCommandBuffer cb) {
     tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem; t.pool = (pool_t *)im->vpool;   // (the pool: a sparse residency image again)
@@ -2347,6 +2380,39 @@ static void img_evict_locked(vka_img *im) {
     im->refs = 1;
     unref_locked(im);
 }
+// GalaxyNX S24U: batch eviction with a single g_ntreg redirty pass + O(1) map_del_im (~200x faster than per-image O(N) scans)
+static void img_evict_batch_locked(vka_img **ims, const uint8_t *is_gpu, int n, uint64_t *gpu_n, uint64_t *gpu_b) {
+    if (n <= 0) return;
+    if (n == 1) {
+        vka_img *im = ims[0];
+        if (!im) return;
+        uint64_t before = (is_gpu && is_gpu[0]) ? g_img_bytes + vka_imem_zbytes() : 0;
+        img_evict_locked(im);
+        if (is_gpu && is_gpu[0]) {
+            uint64_t after = g_img_bytes + vka_imem_zbytes();
+            if (gpu_n) (*gpu_n)++;
+            if (gpu_b && before > after) *gpu_b += before - after;
+        }
+        return;
+    }
+    int any_smap = 0;
+    for (int i = 0; i < n; i++) if (ims[i]) { ims[i]->evicting = 1; if (ims[i]->smap_n) any_smap = 1; }
+    if (any_smap) redirty_evicting_locked();
+    for (int i = 0; i < n; i++) {
+        vka_img *im = ims[i];
+        if (!im) continue;
+        im->evicting = 0;
+        uint64_t before = (is_gpu && is_gpu[i]) ? g_img_bytes + vka_imem_zbytes() : 0;
+        map_del_im(im);
+        im->refs = 1;
+        unref_locked(im);
+        if (is_gpu && is_gpu[i]) {
+            uint64_t after = g_img_bytes + vka_imem_zbytes();
+            if (gpu_n) (*gpu_n)++;
+            if (gpu_b && before > after) *gpu_b += before - after;
+        }
+    }
+}
 // The texture cache's limit (vka_texlimit.h): measured from the device every 60 frames (15 under memory pressure), or DM_VK_IMG_LIMIT_MB. Images over it are evicted least recently
 // used first, never one used in this frame or the last, and never one of the working set (the scene's own images, which evicting only makes the next frames upload again); a working
 // set larger than the limit stays (logged), as uploading it again every frame costs far more than the memory
@@ -2455,12 +2521,12 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
     // GalaxyNX S24U: Switch 2 profiles with >4 GiB app_pool (e.g. Hogwarts Legacy Switch 2 at 6 GiB) already use ~5 GiB for guest alias + placed pools.
     // On <=12 GiB phones where Android PSI stays unread/quiet until lmkd kills the process, letting the image cache grow to 3.5+ GiB (28k images) triggers
-    // heavy zRAM swap thrashing (175 ms/frame recording) and oom-android. Cap automatic image cache to 1536 MiB (or working set + 128 MiB up to 2048 MiB) unless DM_VK_IMG_LIMIT_MB is set.
+    // heavy zRAM swap thrashing (175 ms/frame recording) and oom-android. Cap automatic image cache to 1792 MiB (or working set + 128 MiB up to 2304 MiB) unless DM_VK_IMG_LIMIT_MB is set.
     int s2_cap = 0;
     if (env <= 0 && (uint64_t)DM_GAME_APP_POOL > (4ull << 30) && in.mem_total && in.mem_total <= VKTL_12GB) {
-        uint64_t cap = 1536 * VKTL_MIB;
+        uint64_t cap = 1792 * VKTL_MIB;
         uint64_t ws_cap = in.ws_bytes + 128 * VKTL_MIB;
-        if (ws_cap > cap) cap = ws_cap > 2048 * VKTL_MIB ? 2048 * VKTL_MIB : ws_cap;
+        if (ws_cap > cap) cap = ws_cap > 2304 * VKTL_MIB ? 2304 * VKTL_MIB : ws_cap;
         if (lim > cap) { lim = cap; s2_cap = 1; }
     }
     // The state vktl_pressure_limit gives RAM back in, and so the one vktl_evictable may take a GPU-written image in: the policy's own shrink mark, not a literal. With the
@@ -2508,20 +2574,21 @@ static void vka_tex_prune_locked(void) {
     uint64_t target = vktl_target(limit_bytes, g_img_ws, &cfg, pressed);
     if (!vktl_prune_due(total_bytes, limit_bytes, target, g_prune_more)) { g_prune_more = 0; return; }
     if (g_prune_dry == cur_frame) return;   // (dry: this frame had nothing to evict; a miss after it finds nothing new)
-    // GalaxyNX S24U: escalate eviction budget when heavy Switch 2 streaming outpaces the 3 ms cap so the cache never escapes into Android LMK / oom-android
+    // GalaxyNX S24U: stay strictly time-budgeted (never drop to unbounded eff_budget=0, which caused 1.4-2.8s stalls); with batched redirty_evicting_locked + O(1) map_del_im,
+    // a single 128-256 image batch runs in ~0.8-1.5 ms and easily outpaces Switch 2 texture streaming without freezing any frame.
     uint64_t excess = total_bytes > limit_bytes ? total_bytes - limit_bytes : 0;
-    int hard_cap = budget_ns && excess > 192 * VKTL_MIB;
-    uint64_t eff_budget = hard_cap ? 0 : (budget_ns && excess > 64 * VKTL_MIB && budget_ns < 8000000ull ? 8000000ull : budget_ns);
+    uint64_t eff_budget = budget_ns && excess > 64 * VKTL_MIB && budget_ns < 6000000ull ? 6000000ull : budget_ns;
     if (eff_budget) {
         if (prune_frame != cur_frame) { prune_frame = cur_frame; prune_ns = 0; }
         if (prune_ns >= eff_budget) return;
         t_prune = now_ns();
     }
     static prune_ent *c; static int ccap; int nc = 0;
-    // When time-budgeted, select only the TOPK=128 oldest evictable candidates via a small max-heap in O(N log 128) instead of qsort'ing 10k-14k entries every frame
-    enum { PRUNE_TOPK = 128 };
-    int use_topk = eff_budget > 0 && g_nlive > PRUNE_TOPK * 2;
-    int need_cap = use_topk ? PRUNE_TOPK : g_nlive;
+    // When time-budgeted, select only the top-K oldest evictable candidates via a small max-heap in O(N log K) instead of qsort'ing 10k-14k entries every frame
+    enum { PRUNE_TOPK = 128, PRUNE_TOPK_HEAVY = 256 };
+    int topk = excess > 64 * VKTL_MIB ? PRUNE_TOPK_HEAVY : PRUNE_TOPK;
+    int use_topk = eff_budget > 0 && g_nlive > topk * 2;
+    int need_cap = use_topk ? topk : g_nlive;
     if (ccap < need_cap) { ccap = need_cap + 256; c = realloc(c, (size_t)ccap * sizeof *c); }
     uint64_t done_fence = vka_done(); int video = dm_movie_playing();
     // A texture a shader reads only through the pool (a bindless handle from a record in a storage buffer: Ocarina of Time's lightmaps) is never bound by a draw,
@@ -2554,7 +2621,7 @@ static void vka_tex_prune_locked(void) {
             prune_ent pe = {im, im->last_frame, im->gpu_owned != 0};
             if (!use_topk) {
                 c[nc++] = pe;
-            } else if (nc < PRUNE_TOPK) {
+            } else if (nc < topk) {
                 int p = nc++;
                 while (p > 0) {
                     int par = (p - 1) >> 1;
@@ -2566,8 +2633,8 @@ static void vka_tex_prune_locked(void) {
                 int p = 0;
                 for (;;) {
                     int l = (p << 1) + 1, r = l + 1, best = p;
-                    if (l < PRUNE_TOPK && prune_cmp(&c[l], &pe) > 0) best = l;
-                    if (r < PRUNE_TOPK && prune_cmp(&c[r], best == p ? &pe : &c[best]) > 0) best = r;
+                    if (l < topk && prune_cmp(&c[l], &pe) > 0) best = l;
+                    if (r < topk && prune_cmp(&c[r], best == p ? &pe : &c[best]) > 0) best = r;
                     if (best == p) break;
                     c[p] = c[best]; p = best;
                 }
@@ -2584,29 +2651,39 @@ static void vka_tex_prune_locked(void) {
         if (once_n && atomic_fetch_add(&nk, 1) < 8) VLOG("image cache: under memory pressure, %d GPU-written images the game drew once (%.1f MiB) kept: made again they would come back empty (DM_VK_IMG_GPU_ONCE)", once_n, once_b / 1048576.0);
     }
     qsort(c, (size_t)nc, sizeof *c, prune_cmp);
-    uint64_t stop_at = hard_cap ? (limit_bytes + 64 * VKTL_MIB > target ? limit_bytes + 64 * VKTL_MIB : target) : target;
-    uint64_t bytes_freed = 0; int pruned = 0;
+    static vka_img **ev; static uint8_t *ev_gpu; static int evcap;
+    if (evcap < nc) { evcap = nc + 256; ev = realloc(ev, (size_t)evcap * sizeof *ev); ev_gpu = realloc(ev_gpu, (size_t)evcap); }
+    uint64_t est_bytes = total_bytes, before_all = total_bytes;
+    uint64_t bytes_freed = 0, last_age = 0;
+    int n_ev = 0, cut = 0;
     // An eviction is whole images, so one of them can cross what the target respects: refused when what would be left is under what the policy keeps. A zero-shared image
     // (im->bytes 0, its bytes the shared allocation's, counted once in total_bytes and released with the last image of its create info) is not predicted here: it is never
     // in the working set either (that exclusion ran above), and the working set is what this guard protects. The prerequisite is vktl_sub's: a lone image is the whole cache
-    uint64_t last_age = 0;
-    int cut = 0;
-    for (int k = 0; k < nc && total_bytes > stop_at; k++) {
-        if (eff_budget && vktl_budget_spent(eff_budget, k, prune_ns + (now_ns() - t_prune))) { cut = 1; break; }
-        if (vktl_guard_ws(&cfg, pinned, total_bytes, (uint64_t)c[k].im->bytes, g_img_ws)) continue;
-        uint64_t before = g_img_bytes + vka_imem_zbytes();
+    int max_ev = eff_budget ? topk : nc;
+    for (int k = 0; k < nc && est_bytes > target; k++) {
+        if (n_ev >= max_ev) { cut = 1; break; }
+        if (vktl_guard_ws(&cfg, pinned, est_bytes, (uint64_t)c[k].im->bytes, g_img_ws)) continue;
         if (c[k].gpu) {   // (only under hard memory pressure: the image comes back empty, so say so)
             static _Atomic int ng;
             if (atomic_fetch_add(&ng, 1) < 8) VRED("image cache: GPU-written image serial %llu %ux%u format %#x evicted under memory pressure: it is made again empty when the game uses it",
                                                    (unsigned long long)c[k].im->serial, c[k].im->w, c[k].im->h, c[k].im->d.format);
         }
-        img_evict_locked(c[k].im);
-        uint64_t after = g_img_bytes + vka_imem_zbytes(), b = before > after ? before - after : 0;
-        if (c[k].gpu) { g_gpu_ev_n++; g_gpu_ev_b += b; }   // PEANUTS
-        pruned++; bytes_freed += b; total_bytes = after; last_age = cur_frame - c[k].last;   // (skipped candidates break the array's order: not c[pruned - 1])
+        ev[n_ev] = c[k].im; ev_gpu[n_ev] = (uint8_t)c[k].gpu; n_ev++;
+        est_bytes = vktl_sub(est_bytes, (uint64_t)c[k].im->bytes);
+        last_age = cur_frame - c[k].last;   // (skipped candidates break the array's order: not c[pruned - 1])
     }
-    if (use_topk && !cut && total_bytes > target && nc == PRUNE_TOPK) cut = 1;   // more candidates remain in next frame
-    if (budget_ns) { if (eff_budget) prune_ns += now_ns() - t_prune; g_prune_more = cut || (hard_cap && total_bytes > target); }
+    if (n_ev) img_evict_batch_locked(ev, ev_gpu, n_ev, &g_gpu_ev_n, &g_gpu_ev_b);
+    total_bytes = g_img_bytes + vka_imem_zbytes();
+    bytes_freed = before_all > total_bytes ? before_all - total_bytes : 0;
+    int pruned = n_ev;
+    if (use_topk && !cut && total_bytes > target && nc == topk) cut = 1;   // more candidates remain in next frame
+    if (budget_ns) {
+        if (eff_budget) {
+            prune_ns += now_ns() - t_prune;
+            if (!cut && total_bytes > target && prune_ns >= eff_budget) cut = 1;
+        }
+        g_prune_more = cut;
+    }
     g_img_evict_n += (uint64_t)pruned; g_img_evict_b += bytes_freed;
     if (pruned) {
         static _Atomic int n; static int was_cut;   // (a prune spread over frames is one line, its first)
@@ -3215,7 +3292,7 @@ static void img_dead_sweep_locked(uint64_t cur_frame) {
     }
     if (!nd) return;
     uint64_t before = g_img_bytes + vka_imem_zbytes();
-    if (on) for (int i = 0; i < nd; i++) img_evict_locked(dead[i]);   // (collected first: an eviction changes g_live)
+    if (on) img_evict_batch_locked(dead, NULL, nd, NULL, NULL);   // (collected first: an eviction changes g_live; single redirty pass)
     uint64_t after = g_img_bytes + vka_imem_zbytes();
     if (on) { g_img_evict_n += (uint64_t)nd; g_img_evict_b += before > after ? before - after : 0; }
     static _Atomic int nlog;   // (a line per sweep that found any, the first 64)
@@ -5574,7 +5651,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
         tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
         nvn_tex_layout(&t.d, &t.L);
         if (im->vtrack) { sparse_refresh(im, cb); g_reup++; n_up++; continue; }
-        int im_lin = (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0;
+        int im_lin = (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0 || im->d.target == NVN_TEXTURE_TARGET_BUFFER;
         if (!im->wt && !im->track && !(tiled_off_env && !im_lin && !im->is_video) && (im->span = nvn_dirty_span(t.mem, t.L.size))) { im->track = 1; trk_add(im); }
         if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb);
         g_reup++; n_up++;

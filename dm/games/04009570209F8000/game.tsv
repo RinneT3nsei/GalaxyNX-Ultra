@@ -54,7 +54,7 @@ fps_limit_present	1
 fps_owned_default	1
 
 # S24U: per-game Switch 2 performance toggles (visible in Game Hub -> Graphics & FPS)
-option	DM_VK_TEX_TRACK_TILED_OFF	Fast texture streaming (no write-faults)	Skips mprotect write-tracking on tiled/BC and buffer textures (eliminates millions of SIGSEGV faults while keeping 2D UI & video tracked). Restart to apply.	restart
-option	DM_VK_NO_OCCLUSION	Disable GPU occlusion queries	Counts objects visible without 112 GPU SAMPLES_PASSED queries per frame. Faster on Adreno 750 Turnip. Restart to apply.	restart
-option	DM_VK_TEX_SOFT	Soft textures (VRAM saver)	Drops the finest mip level of large 2K/4K compressed textures to cut VRAM and heat by about 45 percent. Restart to apply.	restart
-recommend	any	option.DM_VK_TEX_TRACK_TILED_OFF=on option.DM_VK_NO_OCCLUSION=on option.DM_VK_TEX_SOFT=on
+option	DM_VK_TEX_TRACK_TILED_OFF	Fast texture streaming (no write-faults)	Skips mprotect write-tracking on tiled/BC textures (eliminates millions of SIGSEGV faults while keeping 2D UI, buffer textures & video tracked). Restart to apply.	restart
+option	DM_VK_NO_OCCLUSION	Disable GPU occlusion queries	Skips GPU occlusion queries (warning: increases draw count behind walls in Hogwarts Castle; leave off unless testing). Restart to apply.	restart
+option	DM_VK_TEX_SOFT	Soft textures (VRAM saver)	Drops the finest mip level of large 2K/4K compressed textures to save VRAM (reduces texture sharpness). Restart to apply.	restart
+recommend	any	option.DM_VK_TEX_TRACK_TILED_OFF=on
