@@ -44,6 +44,7 @@ public interface NxHostActions {
     void pickGameCrt(NxModels.GameItem item, Runnable onChanged);
     void pickGameDisplayMode(NxModels.GameItem item, Runnable onChanged);
     void pickGameLanguage(NxModels.GameItem item, Runnable onChanged);
+    void pickGamePsoPrep(NxModels.GameItem item, Runnable onChanged);
     void openGameLsfg(NxModels.GameItem item, Runnable onChanged);
     void setGameBool(NxModels.GameItem item, String key, boolean val);
     void setGameOption(NxModels.GameItem item, String env, boolean val);

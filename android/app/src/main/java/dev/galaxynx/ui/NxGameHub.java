@@ -231,6 +231,9 @@ public final class NxGameHub extends FrameLayout {
         perfCard.addView(NxComponents.switchRow(c, NxIcons.Glyph.BOLT, "Асинхронные пайплайны (Async PSO)", "Компиляция в фоне без микрофризов", cfg.psoAsync,
                 on -> { host.setGameBool(game, "pso_async", on); cfg.psoAsync = on; }));
         perfCard.addView(NxComponents.divider(c));
+        perfCard.addView(NxComponents.actionRow(c, NxIcons.Glyph.BUILDS, "Предкомпиляция шейдеров (Prewarm)", "Прогрев кэша драйвера до запуска (25k VS или 100% VS+PS)",
+                cfg.psoPrepLabel != null ? cfg.psoPrepLabel : "Профиль", v -> host.pickGamePsoPrep(game, this::refresh)));
+        perfCard.addView(NxComponents.divider(c));
         perfCard.addView(NxComponents.switchRow(c, NxIcons.Glyph.SHIELD, "Экономия ОЗУ (RAM Saver)", "Выгрузка пулов текстур в кэш-файл", cfg.ramSaver,
                 on -> { host.setGameBool(game, "ram_saver", on); cfg.ramSaver = on; }));
         perfCard.addView(NxComponents.divider(c));

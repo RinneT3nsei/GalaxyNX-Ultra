@@ -467,6 +467,16 @@ class GalaxyNxUiTest(unittest.TestCase):
         cmake_host = (REPO / 'android/host/CMakeLists.txt').read_text(encoding='utf-8')
         self.assertIn('gen_dlss_spv.py', cmake_host)
 
+        # Per-game startup shader prewarm mode (DM_VK_PSO_PREP_LIB: 25k VS / 100% VS+PS from dmsh_vk.lib)
+        self.assertIn('DM_VK_PSO_PREP_LIB', pso_c)
+        prefs_j = (LAUNCHER / 'Prefs.java').read_text(encoding='utf-8')
+        self.assertIn('PSO_PREP_FULL_ALL', prefs_j)
+        self.assertIn('vk_pso_prep_mode', prefs_j)
+        ga_j = (LAUNCHER / 'GameActivity.java').read_text(encoding='utf-8')
+        self.assertIn('DM_VK_PSO_PREP_LIB=2', ga_j)
+        self.assertIn('pickGamePsoPrep(', hub_j)
+        self.assertIn('pickGamePsoPrep(', bridge_j)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -584,6 +584,7 @@ final class NxMainBridge implements NxHostActions {
         cfg.stretch = Prefs.stretch(a, id);
         cfg.pinThreads = Prefs.pinThreads(a, id);
         cfg.psoAsync = Prefs.psoAsync(a, id);
+        cfg.psoPrepLabel = Prefs.PSO_PREP_SHORT[Prefs.psoPrepMode(a, id)];
         cfg.ramSaver = Prefs.ramSaver(a, id);
         cfg.classicPasses = Prefs.classicPasses(a, id);
         cfg.instancedDraws = Prefs.instancedDraws(a, id);
@@ -766,6 +767,16 @@ final class NxMainBridge implements NxHostActions {
         new dev.peanuts.ui.Sheet(a).setTitle("Формат экрана · " + item.name)
                 .setSingleChoiceItems(labels, checked, (d, w) -> {
                     Prefs.displayMode(a, item.titleId, w == 0 ? null : w - 1);
+                    d.dismiss();
+                    onChanged.run();
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    @Override public void pickGamePsoPrep(NxModels.GameItem item, Runnable onChanged) {
+        int checked = Prefs.psoPrepMode(a, item.titleId);
+        new dev.peanuts.ui.Sheet(a).setTitle("Предкомпиляция шейдеров · " + item.name)
+                .setSingleChoiceItems(Prefs.PSO_PREP_NAMES, checked, (d, w) -> {
+                    Prefs.psoPrepMode(a, item.titleId, w);
                     d.dismiss();
                     onChanged.run();
                 }).setNegativeButton("Отмена", null).show();

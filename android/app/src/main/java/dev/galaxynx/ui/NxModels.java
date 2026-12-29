@@ -83,6 +83,7 @@ public final class NxModels {
         public boolean stretch;
         public boolean pinThreads;
         public boolean psoAsync;
+        public String psoPrepLabel;
         public boolean ramSaver;
         public boolean classicPasses;
         public boolean instancedDraws;

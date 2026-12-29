@@ -1927,7 +1927,7 @@ static int prep_full(void) {
     FILE *f = fopen("/proc/meminfo", "r"); char line[128]; uint64_t kb = 0;
     while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "MemTotal:", 9)) { kb = strtoull(line + 9, NULL, 10); break; }
     if (f) fclose(f);
-    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || (kb >> 10) >= (uint64_t)10000;
+    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || VKA_ENV("DM_VK_PSO_PREP_LIB", 0) > 0 || (kb >> 10) >= (uint64_t)10000;
     atomic_store(&v, r);
     return r;
 }
@@ -2033,7 +2033,10 @@ static void pcl_open(void) {
         if (hl < 32 || ver != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || vendor != V.props.vendorID || devid != V.props.deviceID || memcmp(uuid, V.props.pipelineCacheUUID, VK_UUID_SIZE)) n = 0;
     } else n = 0;
     // The pairs: 16 bytes a row (the vertex key, the pixel key, each its 16 hexadecimal digits as bytes)
-    size_t pn = 0; uint8_t *pd = prep_full() ? pl_slurp(getenv("DM_PROFILE_PAIRS"), &pn) : NULL;
+    // GalaxyNX S24U: DM_VK_PSO_PREP_LIB=1 (all VS paired with 1 cover FS, like Switch 1 shader_pairs.tsv) or
+    // DM_VK_PSO_PREP_LIB=2 (all VS + all FS paired 1-to-1, prewarming 100% of graphics shaders directly from dmsh_vk.lib).
+    int prep_lib = VKA_ENV("DM_VK_PSO_PREP_LIB", 0);
+    size_t pn = 0; uint8_t *pd = (prep_full() && prep_lib <= 0) ? pl_slurp(getenv("DM_PROFILE_PAIRS"), &pn) : NULL;
     // and the profile's program list (DM_PROFILE_PROGRAMS: dm/games/<id>/vk_programs.bin, PNTPGRP3 16-byte header + 144-byte records or legacy 64-byte records): the
     // programs the game sets that its files do not pair, and the states its draws asked for; after the pairs, as one list
     size_t qn = 0; uint8_t *qd = prep_full() ? pl_slurp(getenv("DM_PROFILE_PROGRAMS"), &qn) : NULL; size_t nq = plearn_parse(qd, qn, NULL, 0, NULL);
@@ -2041,13 +2044,46 @@ static void pcl_open(void) {
     // the same 64-byte records with their samples and alpha to coverage): the real pixel shaders where the pairs hold only a cover. 12,465 programs over 55 profiles,
     // 7,510 of them in no pair table (2026-12-06). Appended to the program list, so they share its hash in the stamp
     size_t mn = 0; uint8_t *md = prep_full() ? pl_slurp(getenv("DM_PROFILE_MANIFEST"), &mn) : NULL; size_t nm = mn / sizeof(prec);
-    size_t ncps = 0, all_pairs = pn / 16; g_npairs = pd ? (VKA_ENV("DM_VK_PSO_PREP_COVER", 1) ? all_pairs : vkpc_drop_cover(pd, all_pairs, &ncps)) : 0;   // PEANUTS: the pixel-input cover pairs left out
+    uint64_t *lib_vs = NULL, *lib_fs = NULL; int lib_nvs = 0, lib_nfs = 0; size_t lib_npairs = 0;
+    if (prep_lib == 1 || prep_lib == 2) {
+        int nvs = vka_shader_lib_stage_keys(DMSH_VK_STAGE_VS, NULL, 0);
+        int nfs = vka_shader_lib_stage_keys(DMSH_VK_STAGE_FS, NULL, 0);
+        if (nvs > 0 && nfs > 0) {
+            lib_vs = malloc((size_t)nvs * sizeof *lib_vs);
+            lib_fs = malloc((size_t)nfs * sizeof *lib_fs);
+            if (lib_vs && lib_fs) {
+                lib_nvs = vka_shader_lib_stage_keys(DMSH_VK_STAGE_VS, lib_vs, nvs);
+                lib_nfs = vka_shader_lib_stage_keys(DMSH_VK_STAGE_FS, lib_fs, nfs);
+                if (lib_nvs > nvs) lib_nvs = nvs;
+                if (lib_nfs > nfs) lib_nfs = nfs;
+                if (lib_nvs > 0 && lib_nfs > 0) {
+                    lib_npairs = (prep_lib == 2) ? (size_t)(lib_nvs > lib_nfs ? lib_nvs : lib_nfs) : (size_t)lib_nvs;
+                    VLOG("shader parts: library prewarm mode %d (DM_VK_PSO_PREP_LIB): %zu pairs generated from %d vertex + %d pixel shaders in dmsh_vk.lib",
+                         prep_lib, lib_npairs, lib_nvs, lib_nfs);
+                }
+            }
+        }
+    }
+    size_t ncps = 0, all_pairs = pn / 16;
+    g_npairs = lib_npairs ? lib_npairs : (pd ? (VKA_ENV("DM_VK_PSO_PREP_COVER", 1) ? all_pairs : vkpc_drop_cover(pd, all_pairs, &ncps)) : 0);   // PEANUTS: the pixel-input cover pairs left out
     if (nm) VLOG("shader parts: %zu programs of the profile's real-play manifest (DM_PROFILE_MANIFEST) added to the preparing step", nm);   // PEANUTS
-    if (g_npairs < all_pairs) VLOG("shader parts: %zu of the profile's %zu pairs left out of the preparing step: vertex shaders paired only with %zu pixel-input cover shader(s) "
+    if (!lib_npairs && g_npairs < all_pairs) VLOG("shader parts: %zu of the profile's %zu pairs left out of the preparing step: vertex shaders paired only with %zu pixel-input cover shader(s) "
                                    "(vertex output padding, not programs the game draws; DM_VK_PSO_PREP_COVER=0)", all_pairs - g_npairs, all_pairs, ncps);
     g_pairs = g_npairs + nq + nm ? calloc(g_npairs + nq + nm, sizeof *g_pairs) : NULL; if (!g_pairs) g_npairs = nq = nm = 0;
-    for (size_t i = 0; i < g_npairs; i++) { memcpy(g_pairs[i].p.md[0], pd + 16 * i, 8); memcpy(g_pairs[i].p.md[1], pd + 16 * i + 8, 8); g_pairs[i].p.n = 2; g_pairs[i].p.samples = 1; }
-    g_pairs_id = g_npairs ? fnv(pd, g_npairs * 16, 1469598103934665603ull) : 0;
+    if (lib_npairs && g_pairs) {
+        for (size_t i = 0; i < lib_npairs; i++) {
+            uint64_t vk_k = lib_vs[i % (size_t)lib_nvs];
+            uint64_t fk_k = prep_lib == 2 ? lib_fs[i % (size_t)lib_nfs] : lib_fs[0];
+            for (int b = 7; b >= 0; b--) { g_pairs[i].p.md[0][b] = (uint8_t)(vk_k & 0xff); vk_k >>= 8; g_pairs[i].p.md[1][b] = (uint8_t)(fk_k & 0xff); fk_k >>= 8; }
+            g_pairs[i].p.n = 2; g_pairs[i].p.samples = 1;
+        }
+        uint64_t lh = fnv(lib_vs, (size_t)lib_nvs * sizeof *lib_vs, 1469598103934665603ull ^ (uint64_t)prep_lib);
+        g_pairs_id = fnv(lib_fs, (prep_lib == 2 ? (size_t)lib_nfs : 1u) * sizeof *lib_fs, lh);
+    } else {
+        for (size_t i = 0; i < g_npairs; i++) { memcpy(g_pairs[i].p.md[0], pd + 16 * i, 8); memcpy(g_pairs[i].p.md[1], pd + 16 * i + 8, 8); g_pairs[i].p.n = 2; g_pairs[i].p.samples = 1; }
+        g_pairs_id = g_npairs ? fnv(pd, g_npairs * 16, 1469598103934665603ull) : 0;
+    }
+    free(lib_vs); free(lib_fs);
     if (nq) {
         plearn_parse(qd, qn, g_pairs + g_npairs, nq, NULL);
         for (size_t i = 0; i < nq; i++) if (g_pairs[g_npairs + i].p.n > 6) g_pairs[g_npairs + i].p.n = 0;

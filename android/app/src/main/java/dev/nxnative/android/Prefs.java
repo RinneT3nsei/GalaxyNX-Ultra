@@ -307,7 +307,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "display_mode", "stretch", "cheats", "console_mode", "res_scale", "lsfg"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
+    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "display_mode", "stretch", "cheats", "console_mode", "res_scale", "lsfg", "vk_pso_prep_mode"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -656,6 +656,23 @@ final class Prefs {
      *  so a cold cache gives a short pop-in instead of a freeze (Bananza's heaviest area with an empty cache: worst frame 8.1 s → 3.7 s). On by default */
     static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), true)); }   // PEANUTS(upstream-candidate)
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
+    /** GalaxyNX S24U: per-game startup shader prewarm mode (DM_VK_PSO_PREP_LIB / DM_VK_PSO_PREP). */
+    static final int PSO_PREP_AUTO = 0, PSO_PREP_FAST_VS = 1, PSO_PREP_FULL_ALL = 2, PSO_PREP_OFF = 3;
+    static final String[] PSO_PREP_NAMES = {
+            "По умолчанию (профиль игры)",
+            "Быстрый · все Vertex (~25k, как Switch 1)",
+            "Полный · все Vertex + Pixel (100% графики)",
+            "Выкл (мгновенный запуск)"
+    };
+    static final String[] PSO_PREP_SHORT = {"Профиль", "Быстрый (VS)", "Полный (100%)", "Выкл"};
+    static int psoPrepMode(Context c, String titleId) {
+        int m = of(c).getInt(gameKey("vk_pso_prep_mode", titleId), PSO_PREP_AUTO);
+        return m < 0 || m >= PSO_PREP_SHORT.length ? PSO_PREP_AUTO : m;
+    }
+    static void psoPrepMode(Context c, String titleId, int mode) {
+        if (mode == PSO_PREP_AUTO) of(c).edit().remove(gameKey("vk_pso_prep_mode", titleId)).commit();
+        else of(c).edit().putInt(gameKey("vk_pso_prep_mode", titleId), mode).commit();
+    }
     /**
      * RAM saver (per game, off by default; from Anka Native, NOTICE.md): DM_MEM_FILEBACK=1 with DM_MEM_FILEBACK_KINDS=shader,texture for the host (shader-code pools are
      * file-backed for every game by default; this adds the texture kind), so the game's large write-once texture pools live in a file in the app's cache folder instead of anonymous memory: clean file pages the kernel drops instead of compressing them into
