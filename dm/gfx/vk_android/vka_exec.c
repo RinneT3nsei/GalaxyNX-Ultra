@@ -657,7 +657,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     // N's GPU work (Breath of the Wild) leaves it idle that long every frame; the GPU then also ran under the clock governor's step-up (81 % busy at 550-615 MHz). Breath of
     // the Wild's field on the Thor (Turnip): 47.2 -> 52.5 fps, head 3.4 -> 1.9 ms, GPU clock 615 -> 680 MHz; 64 for the in-pass split was worse (39 fps), 100 and 250 a
     // little worse than 150 (2026-11-21)
-    g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 150);   // live: from the next submission
+    g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 400);   // live: from the next submission (S24U: 400 cuts part submits ~3x vs 150)
     g_nx = 0; g_chunk_d0 = g_stat_draws;
     g_t_begin += now_ns() - tb0;
 }
@@ -729,7 +729,7 @@ static void chunk(void) {
 }
 // PEANUTS: DM_VK_CHUNK_PASS's default, on its own line to change after a wider comparison: 150 since 2026-11-21 (was 600), measured only on Breath of the Wild with
 // Turnip (see DM_VK_CHUNK above). Each in-pass split ends the pass and opens it again with loadOp LOAD, a store and a load of its targets on a tiler, in every game
-#define VKA_CHUNK_PASS_DEFAULT 150   // PEANUTS: DM_VK_CHUNK_PASS default
+#define VKA_CHUNK_PASS_DEFAULT 400   // PEANUTS: DM_VK_CHUNK_PASS default (S24U: 400 cuts in-pass splits vs 150; mrt >= 3 still uses 600)
 // DM_VK_CHUNK_PASS=n (live; default VKA_CHUNK_PASS_DEFAULT, 0 = off): a pass that has had n draws in the part in progress is also ended there and the part submitted; the next draw opens it again over the
 // same targets (loadOp LOAD, after the pass end's barrier), so its contents and the draws' order are kept. A pass of 1,700 draws whose GPU work (14-18 ms) only began after
 // all of it was recorded then starts on the GPU while the rest is recorded. Donkey Kong Bananza's level (Adreno 840, DM_VK_GPUPROF): the extra splits cost no measurable GPU

@@ -251,8 +251,8 @@ static struct {
     uint32_t cnl[8], dnl; VkExtent2D cext[8], dext;      // each attachment's layers and level size (clears in the pass must cover what they would outside it)
     int swrite;                                          // a draw of the pass wrote memory (storage buffers or images, raw global stores, a geometry shader's claim)
     int bar_pending;                                     // a game barrier came inside the pass and was taken there (vka_rp_game_barrier): the draws after it are checked (bar_hazard)
-    int rt_cont, dread, dloop;                           // SET_RT continued the pass; a draw of the pass sampled its depth attachment; a draw of the pass entered a depth feedback loop (V.fb_loop)   // PEANUTS: dloop
-    int dwrote;                                          // PEANUTS: the pass wrote its depth / stencil attachment (a draw, a clear in it, a CLEAR load op): a draw sampling it ends the pass first (vka_dfeed_split)
+    int rt_cont, dread, dloop, fbl_any;                  // SET_RT continued the pass; depth/stencil aspect mask sampled; pass entered depth feedback loop; pass entered any feedback loop (V.fb_loop)   // PEANUTS: dloop, fbl_any
+    int dwrote;                                          // PEANUTS: depth/stencil aspect mask written by the pass (a draw, a clear in it, a CLEAR load op): sampling a written aspect ends the pass first (vka_dfeed_split)
     int oqsys;                                           // PEANUTS: a draw of the pass announced the feedback loop for an occlusion query (DM_VK_OQ_SYSMEM, vka_oqsys.h)
     struct { vka_img *im, *sh; uint32_t lv, l0, nl, bw, bh; VkBuffer zb; VkDeviceSize zo; } bc[8]; int nbc;   // block-compressed targets drawn through their shadows (bcrt_attach), copied back at the pass end   // PEANUTS: zb is the staging buffer of a depth texture drawn through a colour view (zrt_attach)
     int rsc; float rsf;                                  // PEANUTS: its targets are scaled images (DM_RES_SCALE, vka_rp_rs), and the factor (1.0 when not): viewports and scissors are scaled by it
@@ -521,7 +521,7 @@ void vka_rp_end(void) {
     // PEANUTS end
     ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
     vka_tf_flush(g_cb);  // PEANUTS: what the pass's draws captured by transform feedback: copied into the game's buffers (vka_tf.c)
-    R.on = 0; R.dloop = 0; vka_tex_feedback(NULL, NULL, 0);   // PEANUTS: R.dloop
+    R.on = 0; R.dloop = 0; R.fbl_any = 0; vka_tex_feedback(NULL, NULL, 0);   // PEANUTS: R.dloop, R.fbl_any
     if (vka_nan_on()) vka_nan_pass(g_cb, R.cim, R.clv, R.cl0, R.nci);
 }
 static void rt_peek(const char *what, int i, const tex_t *t, const vka_img *im, uint32_t lv, uint32_t l0, uint32_t nl);   // DM_VK_TEX_PEEK
@@ -903,9 +903,10 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     else if (VKA_ENV("DM_VK_DS_PASS", 1)) ds_forget();   // PEANUTS(upstream-candidate): the depth / stencil state set again in each pass (ds_forget)
     g_zdir = 0;
     if (dp) { g_zs.npb++; if (dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) g_zs.nlc++; for (int k = 0; k < nlate; k++) if (late[k]->asp & VK_IMAGE_ASPECT_DEPTH_BIT) g_zs.ncl++; }
-    // PEANUTS: a depth or stencil clear at the pass's begin is a write of the pass (vka_dfeed_split)
-    R.dwrote = (dp && dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) || (sp && sp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
-    for (int k = 0; k < nlate; k++) if (late[k]->asp & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) R.dwrote = 1;
+    // PEANUTS: a depth or stencil clear at the pass's begin is a write of that aspect (vka_dfeed_split)
+    R.dwrote = (dp && dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? (int)VK_IMAGE_ASPECT_DEPTH_BIT : 0)
+             | (sp && sp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? (int)VK_IMAGE_ASPECT_STENCIL_BIT : 0);
+    for (int k = 0; k < nlate; k++) R.dwrote |= (int)(late[k]->asp & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
     g_rtl_pass = rtl_size(w, h); g_rtl_d = 0;
     if (g_rtl_pass && rtl_room()) {   // DM_VK_RT_LOG: the pass's targets
         char b[600]; size_t bn = 0;
@@ -1004,7 +1005,7 @@ int vka_rp_clear(const p_set_rt *rt, int has_rt, const vka_dstate *d, const vka_
     vka_oq_pass_end();   // a clear adds no samples on NVN: outside any occlusion query (the next draw begins another)
     if (ci >= 0) R.bc_full = 1;   // PEANUTS: in-pass colour clear marks pass full for BC alias sync
     vk.vkCmdClearAttachments(g_cb, 1, &ca, 1, &cr);
-    if (c->asp & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) R.dwrote = 1;   // PEANUTS: (vka_dfeed_split)
+    if (c->asp & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) R.dwrote |= (int)(c->asp & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));   // PEANUTS: (vka_dfeed_split)
     if (c->asp & VK_IMAGE_ASPECT_DEPTH_BIT) { g_zs.ncl++; if (g_zlog_pass && zlog_room()) VLOG("zlog depth clear inside pass %llu: %.6f at %d,%d %ux%u", (unsigned long long)vka_n_rp, c->in.depthStencil.depth, rc.offset.x, rc.offset.y, rc.extent.width, rc.extent.height); }
     return 1;
 }
@@ -2553,29 +2554,42 @@ static int bar_hazard(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
     if (draw_writes(sh, d)) return 1;
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st] || (st == 1 && d->rast_discard)) continue;
-        if ((g_wk.pool[st] & VKA_POOL_READS) || g_wk.n[st] < 0) return 1;   // PEANUTS: pool bit only
+        if ((g_wk.pool[st] & VKA_POOL_RAW) || g_wk.n[st] < 0) return 1;   // PEANUTS: raw pool read or unbounded walk
+        if (g_wk.pool[st] & VKA_POOL_READS) {
+            int ids[512]; uint8_t dim = 1;
+            int nt = vka_tabpool_ids(&d->b, st, sh[st]->e, sh[st]->b, rd_cb, NULL, ids, 512, &dim);
+            for (int k = 0; k < nt; k++) if (ids[k] && vka_tex_id_in_pass_rec(ids[k], dim)) return 1;
+        }
         const vka_res *r = g_wk.r[st];
         for (int i = 0; i < g_wk.n[st]; i++) if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_TBUF) && r[i].tid && vka_tex_id_in_pass_rec(r[i].tid, r[i].dim)) return 1;
     }
     return 0;
 }
 static int depth_sampled(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
+    int mask = 0;
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st] || (st == 1 && d->rast_discard)) continue;
         const vka_res *r = g_wk.r[st];
-        for (int i = 0; i < g_wk.n[st]; i++) if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_TBUF) && r[i].tid && vka_tex_id_in_pass_rec(r[i].tid, r[i].dim) == 2) return 1;
+        for (int i = 0; i < g_wk.n[st]; i++) {
+            if ((r[i].what != VKA_R_TEX && r[i].what != VKA_R_TBUF) || !r[i].tid) continue;
+            int ip = vka_tex_id_in_pass_rec(r[i].tid, r[i].dim);
+            if (ip == 2) mask |= (int)VK_IMAGE_ASPECT_DEPTH_BIT;
+            else if (ip == 3) mask |= (int)VK_IMAGE_ASPECT_STENCIL_BIT;
+        }
     }
-    return 0;
+    return mask;
 }
 // PEANUTS begin: depth feedback loops kept in the pass (R.dloop, V.fb_loop)
 // Draw writes the active depth attachment (not stencil-only: only depth writes announce a depth feedback loop).
 static int depth_writes_d(const vka_dstate *d) {
     return !d->rast_discard && R.df != VK_FORMAT_UNDEFINED && d->ds.dt && d->ds.dw;
 }
-// Draw writes the active depth or stencil attachment (for R.dread hazard tracking).
-static int depth_writes(const vka_dstate *d) {
-    int hs = R.sf != VK_FORMAT_UNDEFINED;
-    return depth_writes_d(d) || (!d->rast_discard && hs && d->ds.st && (d->st_wmask[0] || d->st_wmask[1]));
+static int stencil_writes(const vka_dstate *d) {
+    return !d->rast_discard && R.sf != VK_FORMAT_UNDEFINED && d->ds.st && (d->st_wmask[0] || d->st_wmask[1]);
+}
+// Bitmask of active depth/stencil aspects written by this draw (for R.dread / R.dwrote hazard tracking).
+static int depth_writes_asp(const vka_dstate *d) {
+    return (depth_writes_d(d) ? (int)VK_IMAGE_ASPECT_DEPTH_BIT : 0) | (stencil_writes(d) ? (int)VK_IMAGE_ASPECT_STENCIL_BIT : 0);
 }
 // Log once per fragment shader when a simultaneous depth read+write draw keeps the pass open instead of setting R.dread.
 static void dloop_keep_note(const vka_shader *fs) {
@@ -3463,22 +3477,29 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     int same_targets = R.on && rt_same(rt, has_rt, &R.rt, R.has_rt);
     uint64_t depth_checked_pass = UINT64_MAX;
     if (same_targets && (R.df || R.sf)) {
-        int ds = 0;
-        if (R.rt_cont || !R.dread || R.dwrote) {   // PEANUTS: R.dwrote (vka_dfeed_split)
-            ds = depth_sampled(sh, d);
+        int ds_asp = 0;
+        int ds_full = (R.df ? (int)VK_IMAGE_ASPECT_DEPTH_BIT : 0) | (R.sf ? (int)VK_IMAGE_ASPECT_STENCIL_BIT : 0);
+        if (R.rt_cont || R.dread != ds_full || R.dwrote) {   // PEANUTS: per-aspect R.dread/R.dwrote (vka_dfeed_split)
+            ds_asp = depth_sampled(sh, d);
             depth_checked_pass = vka_n_rp;
         }
         // PEANUTS(upstream-candidate) end
-        // PEANUTS begin: depth feedback loops kept in the pass (R.dloop / DM_VK_DLOOP_KEEP)
+        // PEANUTS begin: depth feedback loops kept in the pass (R.dloop / DM_VK_DLOOP_KEEP / DM_VK_DEPTH_FBL_RO)
         int dw_d = depth_writes_d(d);
-        int dw_ = depth_writes(d);
-        vka_dread_act act = vka_dloop_action(ds, dw_d, V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));
-        int dfs = !(ds && R.rt_cont) && !(dw_ && R.dread) && vka_dfeed_split(ds, R.dwrote, act, VKA_ENV("DM_VK_DEPTH_FEEDBACK_SPLIT", 1));   // PEANUTS: the depth it samples was written in this pass
+        int dw_asp = depth_writes_asp(d);
+        int dwrote_hit = (ds_asp & R.dwrote) != 0;
+        int dread_hit = (dw_asp & R.dread) != 0;
+        vka_dread_act act = vka_dloop_action(ds_asp != 0, dw_d, V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));
+        // If the pass is already in a feedback loop (sysmem), keep it open on read-only depth draws too (DM_VK_DEPTH_FBL_RO).
+        if (act == VKA_DREAD_MARK && V.fb_loop && VKA_ENV("DM_VK_DEPTH_FBL_RO", 1) && (R.dloop || R.fbl_any)
+            && ds_asp == (int)VK_IMAGE_ASPECT_DEPTH_BIT && dwrote_hit)
+            act = VKA_DREAD_KEEP;
+        int dfs = !(ds_asp && R.rt_cont) && !dread_hit && vka_dfeed_split(ds_asp != 0, dwrote_hit, act, VKA_ENV("DM_VK_DEPTH_FEEDBACK_SPLIT", 1));   // PEANUTS: the aspect it samples was written in this pass
         if (dfs) dfeed_note(sh[1]);
-        if ((ds && R.rt_cont) || (dw_ && R.dread) || dfs) vka_rp_end();
+        if ((ds_asp && R.rt_cont) || dread_hit || dfs) vka_rp_end();
         else {
-            if (act == VKA_DREAD_MARK) R.dread = 1;
-            else if (act == VKA_DREAD_KEEP) { if (V.fb_loop) R.dloop = 1; dloop_keep_note(sh[1]); }
+            if (act == VKA_DREAD_MARK) R.dread |= ds_asp;
+            else if (act == VKA_DREAD_KEEP) { if (V.fb_loop) { R.dloop = 1; R.fbl_any = 1; } dloop_keep_note(sh[1]); }
         }
         // PEANUTS end
     }
@@ -3496,18 +3517,25 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         vka_nan_inputs(g_cb, ims, bs, ts, m, tstats);
     }
     if (!rp_begin(rt, has_rt, sc, has_sc, d, sh, same_targets)) { g_skipped++; return; }   // PEANUTS(upstream-candidate): reuse the target comparison & colour store-op check
-    if ((R.df || R.sf) && !R.dread && depth_checked_pass != vka_n_rp && depth_sampled(sh, d)) {   // PEANUTS(upstream-candidate): a new pass needs its own scan
-        vka_dread_act act = vka_dloop_action(1, depth_writes_d(d), V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));   // PEANUTS: R.dloop / DM_VK_DLOOP_KEEP
-        // PEANUTS begin: a pass just begun with a depth / stencil clear (its load op or a late clear) whose first draw samples that depth: the clear is ended first (vka_dfeed_split)
-        if (vka_dfeed_split(1, R.dwrote, act, VKA_ENV("DM_VK_DEPTH_FEEDBACK_SPLIT", 1))) {
-            dfeed_note(sh[1]); vka_rp_end();
-            if (!rp_begin(rt, has_rt, sc, has_sc, d, sh, 0)) { g_skipped++; return; }
+    if ((R.df || R.sf) && depth_checked_pass != vka_n_rp) {   // PEANUTS(upstream-candidate): a new pass needs its own scan
+        int ds_asp = depth_sampled(sh, d);
+        if (ds_asp && ((ds_asp & ~R.dread) || (ds_asp & R.dwrote))) {
+            int dwrote_hit = (ds_asp & R.dwrote) != 0;
+            vka_dread_act act = vka_dloop_action(1, depth_writes_d(d), V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));   // PEANUTS: R.dloop / DM_VK_DLOOP_KEEP
+            if (act == VKA_DREAD_MARK && V.fb_loop && VKA_ENV("DM_VK_DEPTH_FBL_RO", 1) && (R.dloop || R.fbl_any)
+                && ds_asp == (int)VK_IMAGE_ASPECT_DEPTH_BIT && dwrote_hit)
+                act = VKA_DREAD_KEEP;
+            // PEANUTS begin: a pass just begun with a depth / stencil clear (its load op or a late clear) whose first draw samples that aspect: the clear is ended first (vka_dfeed_split)
+            if (vka_dfeed_split(1, dwrote_hit, act, VKA_ENV("DM_VK_DEPTH_FEEDBACK_SPLIT", 1))) {
+                dfeed_note(sh[1]); vka_rp_end();
+                if (!rp_begin(rt, has_rt, sc, has_sc, d, sh, 0)) { g_skipped++; return; }
+            }
+            // PEANUTS end
+            if (act == VKA_DREAD_KEEP) { if (V.fb_loop) { R.dloop = 1; R.fbl_any = 1; } dloop_keep_note(sh[1]); }
+            else R.dread |= ds_asp;
         }
-        // PEANUTS end
-        if (act == VKA_DREAD_KEEP) { if (V.fb_loop) R.dloop = 1; dloop_keep_note(sh[1]); }
-        else R.dread = 1;
     }
-    if (depth_writes(d)) R.dwrote = 1;   // PEANUTS: (vka_dfeed_split)
+    R.dwrote |= depth_writes_asp(d);   // PEANUTS: (vka_dfeed_split)
     if (!R.swrite && draw_writes(sh, d)) R.swrite = 1;   // (a game barrier in this pass from now on ends it: vka_rp_game_barrier)
     d->b.samples = R.samples;
     k.ncolor = (uint8_t)R.ncolor; k.samples = (uint8_t)R.samples; k.dfmt = R.df; k.sfmt = R.sf;   // PEANUTS: buffer-texture classes resolved before make_images (k and tex_masks moved above)
@@ -3742,16 +3770,18 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // depth. A tiling driver (Turnip) then renders that pass in system memory, where the reads see the pass's own writes, and flushes between overlapping primitives; in tile
     // memory they read what the image held before the pass (TU_DEBUG=sysmem did the same for every pass of every game). Each fragment shader that does it is logged once
     if (V.fb_loop) {
-        // PEANUTS begin: R.dloop: the depth aspect stays in the loop for every depth-writing draw after one that sampled and wrote depth
-        uint32_t fm_own = (fbl_seen & VK_IMAGE_ASPECT_COLOR_BIT) | ((fbl_seen & VK_IMAGE_ASPECT_DEPTH_BIT) && DY.dw ? VK_IMAGE_ASPECT_DEPTH_BIT : 0);
+        // PEANUTS begin: R.dloop: the depth aspect stays in the loop for every depth-writing draw after one that sampled and wrote depth (and read-only depth when DM_VK_DEPTH_FBL_RO=1)
+        int fbl_ro = R.dloop && VKA_ENV("DM_VK_DEPTH_FBL_RO", 1);
+        uint32_t fm_own = (fbl_seen & VK_IMAGE_ASPECT_COLOR_BIT) | ((fbl_seen & VK_IMAGE_ASPECT_DEPTH_BIT) && (DY.dw || fbl_ro) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0);
         if (fm_own & VK_IMAGE_ASPECT_DEPTH_BIT) R.dloop = 1;
+        if (fm_own) R.fbl_any = 1;
         if (fm_own) {
             static uint64_t seen[16]; static int ns; uint64_t key = sh[1] ? sh[1]->key : 0; int k = 0;
             while (k < ns && seen[k] != key) k++;
             if (k == ns && ns < 16) { seen[ns++] = key; VLOG("feedback loop: fragment %016llx samples its pass's own %s attachment (%u x %u): the pass is announced as a feedback loop (%d shaders so far; a tiling driver renders it in system memory)",
                                                           (unsigned long long)key, fm_own & VK_IMAGE_ASPECT_COLOR_BIT ? (fm_own & VK_IMAGE_ASPECT_DEPTH_BIT ? "colour and depth" : "colour") : "depth", R.area.extent.width, R.area.extent.height, ns); }
         }
-        uint32_t fm = fm_own | (R.dloop && DY.dw ? VK_IMAGE_ASPECT_DEPTH_BIT : 0);
+        uint32_t fm = fm_own | (R.dloop && (DY.dw || (fbl_ro && (fbl_seen & VK_IMAGE_ASPECT_DEPTH_BIT))) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0);
         // PEANUTS end
         // PEANUTS begin: DM_VK_OQ_SYSMEM (vka_oqsys.h): the pass where an occlusion query begins is announced once, on the draw that begins it
         { int oqm = VKA_ENV("DM_VK_OQ_SYSMEM", 0);

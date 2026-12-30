@@ -4782,7 +4782,7 @@ VkImageView vka_tex_id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage
     return id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, NULL, NULL);   // PEANUTS
 }
 static int in_fb(const vka_img *im) { for (int i = 0; i < g_nfb; i++) if (g_fb_im[i] == im) return 1; return 0; }   // (a view of a pass's own target is cut to its other levels: view_of)
-// Texture ID id stands for an image the open pass draws into (any level): 1 = colour attachment, 2 = depth / stencil attachment, 0 = neither. A draw sampling it after a
+// Texture ID id stands for an image the open pass draws into (any level): 1 = colour attachment, 2 = depth aspect, 3 = stencil aspect, 0 = neither. A draw sampling it after a
 // game barrier inside the pass (or sampling depth after SetRenderTargets continued the pass) needs the pass ended first (vka_draw.c). An ID whose image is not made yet is
 // not one (the pass's attachments were made when it opened; make_images ends the pass for a new one anyway)
 int vka_tex_id_in_pass(int id) {
@@ -4790,7 +4790,16 @@ int vka_tex_id_in_pass(int id) {
     pthread_mutex_lock(&g_tmu);
     int r = 0;
     const treg_ent *te = treg_lookup(id);   // PEANUTS(upstream-candidate)
-    if (te->t.serial) { smap_ent *e = map_get(te->t.serial); if (e && e->im && in_fb(e->im)) r = e->im->f.kind >= 3 ? 2 : 1; }
+    if (te->t.serial) {
+        smap_ent *e = map_get(te->t.serial);
+        if (e && e->im && in_fb(e->im)) {
+            if (e->im->f.kind >= 3) {
+                const view_t *v = te->has_v ? &te->v : NULL;
+                int is_stencil = te->t.stencil || (v && v->set_dsmode && v->dsmode) || !(e->im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT);
+                r = is_stencil ? 3 : 2;
+            } else r = 1;
+        }
+    }
     pthread_mutex_unlock(&g_tmu);
     return r;
 }
@@ -4804,8 +4813,11 @@ int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
     if (!g_nfb || id <= 0) return 0;
     if (id < (1 << 20) && VKA_ENV("DM_VK_TEX_MEMO", 1)) {
         const vmemo *m = vm_slot(id, dim);
-        if (m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && vksm_stamp_valid(g_tmap_gen, m->stamp) && m->im)   // PEANUTS(upstream-candidate)
-            return in_fb(m->im) ? (m->im->f.kind >= 3 ? 2 : 1) : 0;
+        if (m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && vksm_stamp_valid(g_tmap_gen, m->stamp) && m->im) {   // PEANUTS(upstream-candidate)
+            if (!in_fb(m->im)) return 0;
+            if (m->im->f.kind < 3) return 1;
+            return vka_tex_id_in_pass(id);
+        }
     }
     return vka_tex_id_in_pass(id);
 }
