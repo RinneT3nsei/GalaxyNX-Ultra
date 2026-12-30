@@ -289,7 +289,7 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
         { const char *e = getenv("DM_DIRTY_BLOCK_KB"); size_t kb = e ? strtoul(e, NULL, 0) : DIRTY_BLOCK_KB; size_t b = kb << 10;   // a power of two of at least a page, else by the page
           g_bwant = b > g_pg && !(b & (b - 1)) ? b - 1 : 0;
 #ifdef __ANDROID__
-          e = getenv("DM_DIRTY_BLOCK_AT"); g_block_at = e ? strtoull(e, NULL, 0) : 8192;   // GalaxyNX S24U: keep 4 KiB page granularity until 8192 pools so tiny UE4 Nx1 buffer textures do not false-share 64 KiB blocks
+          e = getenv("DM_DIRTY_BLOCK_AT"); g_block_at = e ? strtoull(e, NULL, 0) : 16384;   // GalaxyNX S24U: keep 4 KiB page granularity until 16384 pools so tiny UE4 Nx1 buffer textures do not false-share 64 KiB blocks
           if (!g_block_at) g_bmask = g_bwant;
           e = getenv("DM_DIRTY_FAULT_SITES"); g_fs_ms = e ? atoi(e) : 0;   // PEANUTS
           e = getenv("DM_DIRTY_FAULT_RUN_KB"); { size_t kb = e ? strtoul(e, NULL, 0) : 64; g_frun = (kb << 10) >> g_shift; } } dm_fault_hook_register(on_fault); dm_guest_write_prep_register(prep_write); }   // GalaxyNX S24U: 64 KiB each way (128 KiB span) cuts collateral neighbor re-uploads in packed UE4 pools
@@ -362,7 +362,8 @@ void nvn_dirty_protect(const void *addr, size_t len) {
     range_t *r = len ? find_span((uintptr_t)addr, len) : NULL;
     if (!r) { pthread_mutex_unlock(&g_slot_mu); return; }
     uintptr_t a = (uintptr_t)addr, p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift;
-    if (g_bmask) block_bounds(r, &p, &q);
+    // GalaxyNX S24U: at the first 64 KiB block tier, keep 4 KiB bounds for small (<= 16 KiB) textures so tiny UE4 Nx1 buffer textures do not write-protect hot neighbor pages.
+    if (g_bmask && !(g_bmask == (64u << 10) - 1 && len <= 16384)) block_bounds(r, &p, &q);
     // Consecutive pages are merged into one mprotect (per-page calls reach thousands per frame on the first upload of large textures; character select page startup frame 5: 4888 calls).
     // Pages already PROT / BUSY break the consecutive run: do not protect again, and do not touch pages another thread is changing.
     // A BUSY page is waited out (the run so far is protected first, so none of ours is BUSY meanwhile) and looked at again: an unprotect in progress leaves the page writable

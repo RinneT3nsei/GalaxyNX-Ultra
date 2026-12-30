@@ -1838,6 +1838,41 @@ static int tbuf_img_make(int tid, uint8_t dim, int dry) {
     }
     vktb_memo_fresh(&g_tig, tid, dim); return 0;
 }
+// PEANUTS: pre-copied VkBufferView for unaligned read-only texel buffers with pending GPU stores
+// (draw path cannot record vkCmdCopyBuffer inside an open render pass, so make_images() records
+// the copy outside the pass and tbuf_view() reuses the view instead of falling back to VKTB_CPU).
+enum { TBG_MAX = 16 };
+static struct { int tid; uint8_t dim; VkBufferView v; } g_tbg[TBG_MAX];
+static int g_ntbg;
+static inline void tbg_reset(void) { g_ntbg = 0; }
+static VkBufferView tbg_find(int tid, uint8_t dim) {
+    for (int i = 0; i < g_ntbg; i++) if (g_tbg[i].tid == tid && g_tbg[i].dim == dim) return g_tbg[i].v;
+    return VK_NULL_HANDLE;
+}
+static int tbuf_unaligned_gw_make(int tid, uint8_t dim, int dry, int *bar_owed) {
+    if (!VKA_ENV("DM_VK_TBUF", 1) || !VKA_ENV("DM_VK_TBUF_GW", 1)) return 0;
+    if (tbg_find(tid, dim)) return 0;
+    uint64_t addr, bytes; VkFormat f; uint32_t texel;
+    int want = dim & DMSH_VK_DIM_SINT ? 2 : dim & DMSH_VK_DIM_UINT ? 1 : 0;
+    if (!vka_tex_id_tbuf_rec(tid, want, 0, &addr, &bytes, &f, &texel) || !bytes || bytes > VKTB_COPY_MAX) return 0;
+    VkBuffer b; VkDeviceSize o; uint64_t run = vka_gpu_addr_run(addr, bytes, &b, &o);
+    uint32_t al = (uint32_t)V.props.limits.minTexelBufferOffsetAlignment; if (!al) al = 1;
+    if (run < bytes || !(o % al)) return 0;   // not placed or already viewable in place
+    if (!vka_tex_gw_tbuf_pending(addr, bytes)) return 0;
+    if (dry) return 1;
+    if (g_ntbg >= TBG_MAX) return 0;
+    vka_span sp; uint64_t mx = (uint64_t)V.props.limits.maxTexelBufferElements, n = texel && bytes / texel > mx ? mx * texel : bytes;
+    if (!vka_scratch(n, al > 16 ? al : 16, &sp)) return 0;
+    VkBufferView v = VK_NULL_HANDLE;
+    VkBufferViewCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, .buffer = sp.buf, .format = f, .offset = sp.off, .range = n};
+    if (vk.vkCreateBufferView(V.dev, &ci, NULL, &v)) return 0;
+    if (!*bar_owed) { vka_barrier(g_cb); *bar_owed = 1; }
+    VkBufferCopy c = {o, sp.off, n};
+    vk.vkCmdCopyBuffer(g_cb, b, sp.buf, 1, &c);
+    vka_after(vka_fence_last() + 1, tbv_destroy, (void *)(uintptr_t)v);
+    g_tbg[g_ntbg++] = (typeof(g_tbg[0])){tid, dim, v};
+    return 1;
+}
 // PEANUTS end
 static VkBufferView tbuf_view(const vka_shader *sh, int tid, const vka_res *r, int storage) {
     uint64_t addr, bytes; VkFormat f; uint32_t texel; int want = r->dim & DMSH_VK_DIM_SINT ? 2 : r->dim & DMSH_VK_DIM_UINT ? 1 : 0;
@@ -1861,6 +1896,10 @@ static VkBufferView tbuf_view(const vka_shader *sh, int tid, const vka_res *r, i
     int gw = !storage && bytes && bytes <= VKTB_COPY_MAX && (copy_sw || !viewable || g_tbuf_disp) && VKA_ENV("DM_VK_TBUF_GW", 1) && vka_tex_gw_tbuf_pending(addr, bytes);
     int path = vka_tbuf_path(storage, bytes, run >= bytes, !(o % al), copy_sw, gw, !g_tbuf_disp);
     if (path == VKTB_CPU && !gw && viewable && copy_sw && g_tbs_on && tbuf_static(addr, bytes)) path = VKTB_PLACE;   // PEANUTS: a static texel buffer (tbuf_static)
+    if (gw && !storage && path == VKTB_CPU) {
+        VkBufferView pre = tbg_find(tid, r->dim);
+        if (pre) { tbuf_gw_note(sh, r, addr, bytes, VKTB_GPU, (uint32_t)(o % al), al); return pre; }
+    }
     if (gw) tbuf_gw_note(sh, r, addr, bytes, path, (uint32_t)(o % al), al);
     if (gw && path == VKTB_PLACE && g_tbuf_disp) vka_disp_settle(g_cb);   // (a dispatch reading what a dispatch before it stored: the barrier the replay leaves pending after a dispatch is needed here, unless the game's own came since)
     if (path == VKTB_GPU) {
@@ -2376,12 +2415,16 @@ static void rs_fetch_fix(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) 
 // PEANUTS end
 // Images first used by a draw (from the walk, walk_all), or remade with storage use (vka_tex.c img_storage_upgrade): dry = only whether there is one
 static int make_images(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int dry) {
-    int any = 0, tbuf_gw = vka_tex_gw_tbuf_pending(0, UINT64_MAX);   // PEANUTS: (d is read: the tables below)
+    int any = 0, tbuf_gw = vka_tex_gw_tbuf_pending(0, UINT64_MAX), tbg_bar = 0;   // PEANUTS: (d is read: the tables below)
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st]) continue;
         const vka_res *r = g_wk.r[st];
         // PEANUTS begin: single-pass image preparation over stage bindings
         for (int i = 0; i < g_wk.n[st]; i++) {
+            if (tbuf_gw && r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER && (r[i].what == VKA_R_TBUF || r[i].what == VKA_R_IMG) && r[i].tid) {
+                if (tbuf_unaligned_gw_make(r[i].tid, r[i].dim, dry, &tbg_bar)) { any = 1; if (dry) return 1; }
+                continue;
+            }
             if ((r[i].what != VKA_R_TEX && r[i].what != VKA_R_IMG) || !r[i].tid || r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER || r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) continue;
             int is_buf = vka_tex_id_is_buffer(r[i].tid);
             if (tbuf_gw && is_buf && r[i].desc != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && tbuf_img_gpu(r[i].tid, r[i].dim)) {   // PEANUTS(upstream-candidate)
@@ -2412,6 +2455,7 @@ static int make_images(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], in
         }
         // PEANUTS end
     }
+    if (!dry && tbg_bar) vka_barrier(g_cb);
     return any;
 }
 
@@ -3389,7 +3433,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // A retyped integer buffer texture must be prepared and bound with the same dimension key.
     // Choosing its class after make_images can bind a stale CPU image instead of the compute pass's GPU-written rows.
     tex_masks(sh, k.tex_u, k.tex_s);
-    vktb_memo_reset(&g_tig);   // PEANUTS: this draw's answers (tbuf_img_gpu)
+    vktb_memo_reset(&g_tig); tbg_reset();   // PEANUTS: this draw's answers (tbuf_img_gpu, unaligned gw tbuf pre-copies)
     // PEANUTS begin: BC alias writes a sampled texture needs are copied before the draw (PR #824)
     int images_pending = make_images(d, sh, 1);
     if (images_pending || vka_tex_bc_sync_any_pending()) {
@@ -4397,7 +4441,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         }
       } }
   ndsr_net:
-    vktb_memo_reset(&g_tig);   // PEANUTS: this dispatch's answers (tbuf_img_gpu)
+    vktb_memo_reset(&g_tig); tbg_reset();   // PEANUTS: this dispatch's answers (tbuf_img_gpu, unaligned gw tbuf pre-copies)
     for (int i = 0; i < g_wk.n[5]; i++) if (g_wk.r[5][i].what == VKA_R_TEX && g_wk.r[5][i].tid && g_wk.r[5][i].desc != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && vka_tex_id_is_buffer(g_wk.r[5][i].tid)
                                             && tbuf_img_gpu(g_wk.r[5][i].tid, g_wk.r[5][i].dim))   // PEANUTS: only where the choice is upstream's copy (tbuf_img_gpu)
         tbuf_img_make(g_wk.r[5][i].tid, g_wk.r[5][i].dim, 0);   // buffer textures read as images: their copies (vka_tbuf.c; no pass is open)   // PEANUTS: tbuf_img_make (upstream: vka_tbuf_refresh when vka_tbuf_pending)

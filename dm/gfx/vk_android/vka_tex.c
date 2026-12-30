@@ -1040,7 +1040,7 @@ static uint64_t mem_hash(const uint8_t *p, uint64_t n) { uint64_t h = 1469598103
 // Images whose content is the GPU's (gpu_owned: render targets, copy destinations) keep it, as for CPU writes
 enum { GW_COPY, GW_FILL, GW_UPDATE, GW_OPAQUE };
 typedef struct { uint64_t lo, hi, src, seq, fence; uint32_t kind, value; uint8_t *data; uint8_t queued; } gw_t;   // PEANUTS: queued (vka_tex_gw_part)
-static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, g_gw_over, g_gw_late;
+static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, g_gw_over, g_gw_late, g_gw_late_cpu, g_gw_late_gpu;
 static _Atomic uint64_t g_gwseq_atom = 1; static _Atomic int g_ngw_atom;   // PEANUTS: lock-free mirrors of g_gwseq and g_ngw (updated under g_tmu)
 // PEANUTS begin: lock-free 64-KiB chunk bloom filter + 16-entry wide-range table for g_gw (g_gwf) and storage-texel-buffer writes (g_gwtbf)
 enum { GW_BM_BITS = 4096, GW_BM_WORDS = GW_BM_BITS / 64, GW_WIDE_MAX = 16, GW_WIDE_BYTES = 4u << 20 };
@@ -1474,9 +1474,8 @@ static uint64_t g_same_retires;
 static uint8_t same_retire_limit(const vka_img *im) {
     if (!im || !VKA_ENV("DM_VK_REUP_SAME_RETIRE", 1)) return 0;
     int lin = im->is_video || (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0;
-    // GalaxyNX S24U: NEVER retire linear/UI/video/sparse/GPU-owned textures.
-    // Static non-empty tiled/BC and NVN_TEXTURE_TARGET_BUFFER textures (UE4 Switch 2 binds 10k+ static Nx1 buffer textures that never change via CPU; GPU-written dynamic buffers still update via g_gw/tbuf_gw_gpu_copy which checks from_mem, not track) retire after 12 distinct identical neighbor-fault frames.
-    if (lin || im->vpool || im->gpu_owned) return 0;
+    // GalaxyNX S24U: NEVER retire NVN_TEXTURE_TARGET_BUFFER (skinning/bone/morph/light buffers can stay idle for 12+ frames then animate) or linear/UI/video/sparse/GPU-owned textures.
+    if (lin || im->vpool || im->gpu_owned || im->d.target == NVN_TEXTURE_TARGET_BUFFER) return 0;
     return 12;
 }
 static int same_streak_step(vka_img *im, uint8_t ret_at) {
@@ -2806,6 +2805,11 @@ static vka_img *level_child(const tex_t *t, const vka_fmt *f) {
 vka_img *vka_tex_get_src(const tex_t *t, VkCommandBuffer cb) {   // PEANUTS: vka_tex_get for a copy source (g_first_copy_src: storage_mode's tex_dirty_upload tracking)
     int prev = g_first_copy_src; g_first_copy_src = 1;
     vka_img *im = vka_tex_get(t, cb);
+    if (im && im->d.target == NVN_TEXTURE_TARGET_BUFFER) {
+        pthread_mutex_lock(&g_tmu);
+        im->row_img_used = 1;
+        pthread_mutex_unlock(&g_tmu);
+    }
     g_first_copy_src = prev;
     return im;
 }
@@ -2860,11 +2864,14 @@ static void gw_gpu_post_bar(VkCommandBuffer cb) {
                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                             0, 1, &mb, 0, NULL, 0, NULL);
 }
-static void gw_refresh_locked(vka_img *im, VkCommandBuffer cb, int *gw_gpu_bar) {
+static void gw_refresh_locked(vka_img *im, VkCommandBuffer cb, int *gw_gpu_bar, int allow_gpu) {
     im->gw_dirty = 0;
-    if (!tbuf_gw_gpu_copy(im, cb, gw_gpu_bar)) {
+    if (allow_gpu && tbuf_gw_gpu_copy(im, cb, gw_gpu_bar)) {
+        g_gw_late_gpu++;
+    } else {
         tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
         if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb);
+        g_gw_late_cpu++;
     }
     g_gw_late++;
 }
@@ -2881,12 +2888,14 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             if (im->gw_dirty && cb) {
                 if (im->gpu_owned || img_pool_dead(im) || !im->mem) im->gw_dirty = 0;
                 else {
-                    // Lazy g_gw refresh: if inside an open render pass, record into the pre-submission upload batch (safe because gw_dirty is only set for completed writes)
+                    // Lazy g_gw refresh: if inside an open render pass, do NOT record tbuf_gw_gpu_copy into the pre-submission upload batch
+                    // (it submits ahead of g_cb and races with GPU writes in the same submission). Fall back to CPU upload there (safe because
+                    // gw_dirty is only set for completed writes); make_images() already closes the pass for normal draw/dispatch bindings.
                     int in_rp = cb == vka_rp_cb() && vka_rp_is_open();
                     VkCommandBuffer rcb = in_rp ? vka_up_begin() : cb;
                     if (rcb) {
                         int gbar = 0;
-                        gw_refresh_locked(im, rcb, &gbar);
+                        gw_refresh_locked(im, rcb, &gbar, !in_rp);
                         if (gbar) gw_gpu_post_bar(rcb);
                         else vka_barrier(rcb);
                         if (in_rp) { vka_up_point(vka_up_cur(rcb)); vka_up_end(); gw_throttle = 1; }
@@ -4703,6 +4712,7 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
         if (view == g_null_view) g_pfb_st[id] |= PFB_NULL; else g_pfb_st[id] &= (uint8_t)~PFB_NULL;
         if (want && im) { g_pfb_made++; g_pfb_made_b += im->bytes; if (g_pfb_st[id] & PFB_MADE) g_pfb_again++; g_pfb_st[id] |= PFB_MADE; }   // (again: an ID whose image a read made before, evicted since)
     }
+    if (view != g_null_view && im && im->d.target == NVN_TEXTURE_TARGET_BUFFER) im->row_img_used = 1;
     im_unhold_locked(im);
     // PEANUTS: t_no_wr_stamp: the slot is written whenever it is made or dirtied again (redirty_ids after an eviction), not when a shader writes the image, so it counts no redraw
     if (im && e->img) { pthread_mutex_unlock(&g_tmu); t_no_wr_stamp = 1; vka_img_written(im); t_no_wr_stamp = 0; pthread_mutex_lock(&g_tmu); }   // an image registration: shaders write it (vka_tex_id_view)
@@ -4768,7 +4778,7 @@ typedef struct { int id; uint8_t dim; uint32_t ver, gen; vka_img *im; VkImageVie
 static vmemo g_vm[8192];   // PEANUTS
 static inline vmemo *vm_slot(int id, uint8_t dim) { return &g_vm[(((unsigned)id * 2654435761u) ^ ((unsigned)dim * 40503u)) & 8191]; }   // PEANUTS
 static inline int vm_hit(const vmemo *m, int id, uint8_t dim) {
-    return m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && vksm_stamp_valid(g_tmap_gen, m->stamp) && !in_fb(m->im);   // PEANUTS(upstream-candidate)
+    return m->id == id && m->dim == dim && g_tver && m->ver == atomic_load_explicit(&g_tver[id], memory_order_acquire) && m->gen == atomic_load_explicit(&g_tgen, memory_order_acquire) && vksm_stamp_valid(g_tmap_gen, m->stamp) && !in_fb(m->im) && (!m->im || !m->im->gw_dirty);   // PEANUTS(upstream-candidate)
 }
 int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
     if (!g_nfb || id <= 0) return 0;
@@ -4807,7 +4817,7 @@ int vka_tex_id_pending_rec(int id, uint8_t dim) {   // 0 at once when the memo h
 }
 // PEANUTS begin: per-submission premake memo for DM_VK_TABLE_PREMAKE (vka_draw.c make_images). Once (id, dim) has been confirmed non-pending, slotted, and stamped
 // last_frame/last_fence in submission sub, subsequent draws in the same submission skip vka_tex_id_pending_rec / vka_tex_id_view_rec while its registration and image epochs hold
-typedef struct { uint64_t sub; int id; uint8_t dim; uint32_t ver, gen; vksm_stamp stamp; } pmemo;
+typedef struct { uint64_t sub; int id; uint8_t dim; uint32_t ver, gen; vka_img *im; vksm_stamp stamp; } pmemo;
 static pmemo g_pm[4096];
 int vka_tex_id_premake_rec(int id, VkCommandBuffer cb, uint8_t dim, int dry, uint64_t sub) {
     if (id <= 0 || id >= (1 << 20) || !g_tver || !VKA_ENV("DM_VK_TEX_MEMO", 1)) {
@@ -4817,22 +4827,22 @@ int vka_tex_id_premake_rec(int id, VkCommandBuffer cb, uint8_t dim, int dry, uin
     }
     uint32_t gen = atomic_load_explicit(&g_tgen, memory_order_acquire), ver = atomic_load_explicit(&g_tver[id], memory_order_acquire);
     pmemo *p = &g_pm[((unsigned)id * 7u + dim) & 4095];
-    if (p->sub == sub && p->id == id && p->dim == dim && p->ver == ver && p->gen == gen && vksm_stamp_valid(g_tmap_gen, p->stamp)) return 0;
+    if (p->sub == sub && p->id == id && p->dim == dim && p->ver == ver && p->gen == gen && vksm_stamp_valid(g_tmap_gen, p->stamp) && (!p->im || !p->im->gw_dirty)) return 0;
     vmemo *m = vm_slot(id, dim);
     if (vm_hit(m, id, dim)) {
         if (m->im) { m->im->last_frame = vka_frame(); m->im->last_fence = vka_fence_last(); }
-        *p = (pmemo){sub, id, dim, ver, gen, m->stamp};
+        if (!m->im || !m->im->gw_dirty) *p = (pmemo){sub, id, dim, ver, gen, m->im, m->stamp};
         return 0;
     }
     if (vka_tex_id_pending(id)) {
         if (dry) return 1;
         vka_tex_id_view_rec(id, cb, dim, 0, NULL);
-        if (vm_hit(m, id, dim)) *p = (pmemo){sub, id, dim, ver, gen, m->stamp};
+        if (vm_hit(m, id, dim) && (!m->im || !m->im->gw_dirty)) *p = (pmemo){sub, id, dim, ver, gen, m->im, m->stamp};
         return 1;
     }
     if (dry) {
         vka_tex_id_view_rec(id, cb, dim, 0, NULL);
-        if (vm_hit(m, id, dim)) *p = (pmemo){sub, id, dim, ver, gen, m->stamp};
+        if (vm_hit(m, id, dim) && (!m->im || !m->im->gw_dirty)) *p = (pmemo){sub, id, dim, ver, gen, m->im, m->stamp};
     }
     return 0;
 }
@@ -5241,7 +5251,7 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
     pthread_mutex_unlock(&g_tmu);
     nvn_pool_use(1); g_first_sampled = !storage; vka_img *im = treg_dead(id, &e) ? NULL : vka_tex_get(&e.t, cb); g_first_sampled = 0; nvn_pool_use(0);
     if (!im) return VK_NULL_HANDLE;
-    pthread_mutex_lock(&g_tmu); im->holds++; pthread_mutex_unlock(&g_tmu);
+    pthread_mutex_lock(&g_tmu); im->holds++; if (im->d.target == NVN_TEXTURE_TARGET_BUFFER) im->row_img_used = 1; pthread_mutex_unlock(&g_tmu);
     int vt = dim_view_type(dim);
     if (vt < 0) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; }
     if (((dim & DMSH_VK_DIM_MS) != 0) != (im->samples > 1)) { pthread_mutex_lock(&g_tmu); im_unhold_locked(im); pthread_mutex_unlock(&g_tmu); return VK_NULL_HANDLE; }
@@ -5432,7 +5442,8 @@ int vka_tex_id_decl_pending(int id, VkFormat decl, int mark) {
 int vka_tex_id_pending(int id) {
     pthread_mutex_lock(&g_tmu);
     const treg_ent *te = treg_lookup(id);   // PEANUTS(upstream-candidate)
-    int r = id > 0 && te->t.serial && (te->t.d.target != NVN_TEXTURE_TARGET_BUFFER || VKA_ENV("DM_VK_TBUF", 1)) && !map_get(te->t.serial);
+    smap_ent *se = (id > 0 && te->t.serial) ? map_get(te->t.serial) : NULL;
+    int r = id > 0 && te->t.serial && (te->t.d.target != NVN_TEXTURE_TARGET_BUFFER || VKA_ENV("DM_VK_TBUF", 1)) && (!se || (se->im && se->im->gw_dirty));
     if (!r) r = relist_pending_locked(id);   // (or its image waits to be remade with a view format in its list, outside the pass: img_relist)
     pthread_mutex_unlock(&g_tmu);
     return r;
@@ -5481,7 +5492,7 @@ int vka_tex_img_samp_rec(int tid, int sid, VkCommandBuffer cb, uint8_t dim, uint
     uint32_t tver = use_memo ? atomic_load_explicit(&g_tver[tid], memory_order_acquire) : 0;
     uint32_t sver = (use_memo && sid) ? atomic_load_explicit(&g_sver[sid], memory_order_acquire) : 0;
     if (use_memo && m->tid == tid && m->sid == sid && m->dim == dim && m->tver == tver && m->sver == sver && m->gen == gen &&
-        vksm_stamp_valid(g_tmap_gen, m->stamp) && !in_fb(m->im)) {   // PEANUTS(upstream-candidate)
+        vksm_stamp_valid(g_tmap_gen, m->stamp) && !in_fb(m->im) && (!m->im || !m->im->gw_dirty)) {   // PEANUTS(upstream-candidate)
         if (m->im->last_frame != frame) m->im->last_frame = frame;
         if (m->im->last_fence != fence) m->im->last_fence = fence;
         *out_v = m->v; *out_s = m->s;
@@ -5919,11 +5930,13 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
                 if (keep && !GW_TAKES(im)) continue;
                 // Raw untyped compute/SSBO stores (GW_OPAQUE) do not write block-compressed texture data (bc_alias_sync handles GPU BC writes)
                 if (w->kind == GW_OPAQUE && compressed(&im->f)) { im->gw_seen = w->seq; continue; }
+                // GalaxyNX S24U: pure VkBufferView (UNIFORM_TEXEL_BUFFER) targets that were never bound as 2D row images read guest memory directly
+                if (im->d.target == NVN_TEXTURE_TARGET_BUFFER && !im->row_img_used) { im->gw_seen = w->seq; continue; }
                 // GalaxyNX S24U: defer g_gw refresh on inactive images (unused for >4 frames) until next bind in vka_tex_get(), eliminating 131k+ wasted re-uploads & mprotect storms
                 if (cf && im->last_frame && cf > im->last_frame + 4) { im->gw_dirty = 1; im->gw_seen = w->seq; continue; }
                 im->gw_prep_gen = prep_gen;
-                gw_refresh_locked(im, cb, &gw_gpu_bar);
-                if (g_gw_late <= 8 || !(g_gw_late & (g_gw_late - 1))) VLOG("textures re-uploaded after a GPU write into their storage: %llu (uploads that applied pending GPU writes: %llu; pages raw global memory stores wrote: %llu)", (unsigned long long)g_gw_late, (unsigned long long)g_gw_over, (unsigned long long)g_gml_pages);
+                gw_refresh_locked(im, cb, &gw_gpu_bar, 1);
+                if (g_gw_late <= 8 || !(g_gw_late & (g_gw_late - 1))) VLOG("textures re-uploaded after a GPU write into their storage: %llu (cpu %llu, gpu copy %llu; uploads that applied pending GPU writes: %llu; pages raw global memory stores wrote: %llu)", (unsigned long long)g_gw_late, (unsigned long long)g_gw_late_cpu, (unsigned long long)g_gw_late_gpu, (unsigned long long)g_gw_over, (unsigned long long)g_gml_pages);
                 if (g_gw_late <= 8) VLOG("texture serial %llu %ux%u format %#x: a GPU write into its storage (%s %#llx+%#llx) is done, re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format,
                                           w->kind == GW_COPY ? "copy" : w->kind == GW_FILL ? "fill" : w->kind == GW_UPDATE ? "inline update" : "store", (unsigned long long)w->lo, (unsigned long long)(w->hi - w->lo));
             }
