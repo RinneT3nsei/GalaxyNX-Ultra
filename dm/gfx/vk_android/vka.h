@@ -386,7 +386,7 @@ typedef struct vka_img {
     uint32_t smap_n;   // PEANUTS: its entries in the serial map (vka_smap.h vksm_del_im), under g_tmu
     uint64_t *sb_ph; uint32_t sb_np; uint8_t sb_ok;   // PEANUTS: DM_VK_REUP_SAME (vka_tex.c same_skip): a hash per 4 KiB page of its storage as the image holds it (0 = not known), sb_np pages; sb_ok: the hashes stand
     uint32_t dg_n, dg_same; uint64_t dg_bytes, dg_hash;   // PEANUTS: DM_VK_REUP_LOG (vka_tex.c reup_note): re-uploads since the last line, those whose bytes matched the previous one, bytes, that hash
-    uint64_t gw_prep_gen; int trk_idx; uint8_t evicting;  // GalaxyNX S24U: per-prepare g_gw dedup generation, O(1) index+1 in g_trk, and batch-evict mark (fits in tail padding)
+    uint64_t gw_prep_gen; int trk_idx; uint8_t evicting, same_streak;  // GalaxyNX S24U: per-prepare g_gw dedup, O(1) g_trk index, batch-evict mark & false-sharing streak (tail padding)
 } vka_img;
 // The image family and texel buffer switches (DM_VK_IMG_FAMILY, DM_VK_TBUF_STATIC) leave these as they were: the sizes and the offset below are
 // the ones before them on 64-bit Android (arm64-v8a). A change of either struct for another reason updates the numbers (PEANUTS: 864 with wr_last, wr_run, re-upload and S24U tracking fields)
