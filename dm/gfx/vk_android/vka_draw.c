@@ -838,13 +838,14 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     }
     if (sp) sp = &sa;
     // PEANUTS(upstream-candidate) begin: loaded color attachment written only by shader imageStore uses DONT_CARE store
-    { uint8_t img_mask = rw_img ? draw_img_alias_colors(sh, d, R.catt, n) : 0;
+    { int dc_on = VKA_ENV("DM_VK_IMG_STORE_DC", 1);
+      uint8_t img_mask = (rw_img && dc_on) ? draw_img_alias_colors(sh, d, R.catt, n) : 0;
       if (img_mask) rmask = draw_rast_colors(sh, d);
       for (int i = 0; i < n; i++) {
           if (!ca[i].imageView) continue;
           int loaded = ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_LOAD && !(late_c >> i & 1);
           if (loaded) R.c_load |= (uint8_t)(1u << i);
-          if (loaded && (img_mask >> i & 1) && !(rmask >> i & 1)) {
+          if (dc_on && loaded && (img_mask >> i & 1) && !(rmask >> i & 1)) {
               ca[i].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE; R.c_dc |= (uint8_t)(1u << i);
               static _Atomic int dc_logged;
               if (atomic_fetch_add(&dc_logged, 1) < 4)
@@ -2501,6 +2502,15 @@ static int rp_keeps(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
 // (bc_sync_kept_locked): sampling one of them through its compressed view does not end the pass. Any other match ends it and is copied (with the targets, as the pass is then over).
 static void bc_sync_reads(vka_shader *const sh[VKA_NSTAGE], int keep_pass, const char *where) {
     if (!vka_tex_bc_sync_any_pending()) return;
+    int pool_reads = 0;
+    for (int st = 0; st < VKA_NSTAGE && !pool_reads; st++)
+        if (sh[st] && (g_wk.pool[st] & VKA_POOL_READS)) pool_reads = 1;
+    if (pool_reads) {
+        if (!vka_tex_bc_sync_any_unkept(R.cim, keep_pass && R.on ? R.nci : 0)) return;
+        if (R.on) vka_rp_end();
+        vka_tex_bc_sync_flush_unkept(g_cb, NULL, 0, where);
+        return;
+    }
     int n = bc_sync_sampled_ids(sh, g_bc_sampled_ids);
     if (!vka_tex_bc_sync_reads_pending(g_bc_sampled_ids, n, R.cim, keep_pass && R.on ? R.nci : 0)) return;
     if (R.on) vka_rp_end();   // finish writes to an alias before copying it for this compressed read

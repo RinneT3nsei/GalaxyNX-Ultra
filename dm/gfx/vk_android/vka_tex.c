@@ -718,9 +718,13 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     int rawv = 0;
     if (nfl > 1 && f->kind <= 2 && rawview_on())
         for (int k = 0; k < nfl; k++) { VkFormat x = (VkFormat)fls[k]; if (x != f->vk && x != srgb_twin(f->vk) && x != raw_unorm_twin(f->vk) && srgb_twin(x) != f->vk) rawv = 1; }
-    if (rawv && V.comp_ctl) {   // (the GPU cost to compare with DM_VK_UBWC_RAWVIEW=0: how many images go without UBWC, the first ones and then at each power of two)
-        static _Atomic unsigned n_unc; unsigned c = atomic_fetch_add(&n_unc, 1) + 1;
-        if (c <= 8 || !(c & (c - 1))) VLOG("UBWC_RAWVIEW: a %ux%u image of format %d made uncompressed (its view list holds another texel layout); %u so far", im->w, im->h, (int)f->vk, c);
+    if (rawv && V.comp_ctl) {   // (the GPU cost to compare with DM_VK_UBWC_RAWVIEW=0: how many images go without UBWC, split by TARGET_BUFFER vs 2D/3D/RT)
+        static _Atomic unsigned n_unc_tb, n_unc_2d;
+        unsigned c = atomic_fetch_add(tbuf ? &n_unc_tb : &n_unc_2d, 1) + 1;
+        if (c <= 8 || !(c & (c - 1)))
+            VLOG("UBWC_RAWVIEW: a %ux%u %s image of format %d made uncompressed (its view list holds another texel layout); %u %s so far (2D/RT %u, tbuf %u)",
+                 im->w, im->h, tbuf ? "tbuf" : "2D/RT", (int)f->vk, c, tbuf ? "tbuf" : "2D/RT",
+                 atomic_load_explicit(&n_unc_2d, memory_order_relaxed), atomic_load_explicit(&n_unc_tb, memory_order_relaxed));
     }
     VkImageCompressionControlEXT icc = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
     VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .pNext = rawv && V.comp_ctl ? &icc : NULL, .viewFormatCount = (uint32_t)nfl, .pViewFormats = (const VkFormat *)fls};
@@ -2252,7 +2256,8 @@ void vka_tex_soft_copy(vka_img *im, int dst_level, VkCommandBuffer cb) {
 // PEANUTS begin: subregion dirty tracking for BC alias sync (avoids copying an entire multi-MiB atlas like UE4's RVT physical pool when only one tile was written)
 typedef struct { uint32_t lv, l0, nl, x, y, w, h; } bc_rect;
 typedef struct { vka_img *im; uint8_t full, nrect; bc_rect r[8]; } bc_ent;
-static bc_ent g_bc_sync[64];
+enum { BC_SYNC_CAP = 256 };
+static bc_ent g_bc_sync[BC_SYNC_CAP];
 static _Atomic int g_nbc_sync;   // PEANUTS: atomic: draws test it without g_tmu (vka_tex_bc_sync_any_pending)
 static int treg_dead(int id, const treg_ent *e);   // PEANUTS
 static void bc_cancel_locked(vka_img *im) {   // PEANUTS: caller holds g_tmu: the forced free in vka_tex_drop_pool drops the queue's reference
@@ -2297,7 +2302,7 @@ static void bc_sync_queue_rect_locked(vka_img *src, const bc_rect *rc) {
         else g_bc_sync[i].full = 1;
         return;
     }
-    if (g_nbc_sync >= 64) { static _Atomic int full; if (!atomic_exchange(&full, 1)) VRED("bc alias sync: more than 64 images wait for a copy into their block-compressed alias; the rest are skipped until the queue drains"); return; }   // PEANUTS
+    if (g_nbc_sync >= BC_SYNC_CAP) { static _Atomic int full; if (!atomic_exchange(&full, 1)) VRED("bc alias sync: more than %d images wait for a copy into their block-compressed alias; the rest are skipped until the queue drains", BC_SYNC_CAP); return; }   // PEANUTS
     int has_dst = 0, lk;
     for (vka_img *o = live_first(src->mem, &lk); o; o = live_next(o, src->mem, &lk))
         if (bc_alias_match(src, o)) { has_dst = 1; break; }
@@ -2317,7 +2322,7 @@ static void bc_sync_flush_locked(VkCommandBuffer cb, const int *ids, int nids, v
         bc_ent ent = g_bc_sync[i];   // PEANUTS: dirty-rect BC alias sync entry
         vka_img *src = ent.im;
         if (!src) continue;   // cancelled by bc_cancel_locked (its pool was dropped)
-        if (nids && (bc_sync_kept_locked(src, keep, nkeep) || !bc_sync_src_matches_reads_locked(src, ids, nids))) { g_bc_sync[nk++] = ent; continue; }
+        if ((nkeep && bc_sync_kept_locked(src, keep, nkeep)) || (nids && !bc_sync_src_matches_reads_locked(src, ids, nids))) { g_bc_sync[nk++] = ent; continue; }
         if (src->inited && !img_pool_dead(src) && src->mem) {
             int lk_bc; for (vka_img *dst = live_first(src->mem, &lk_bc); dst; dst = live_next(dst, src->mem, &lk_bc)) {
                 if (!dst->inited || img_pool_dead(dst) || !bc_alias_match(src, dst)) continue;
@@ -2372,6 +2377,21 @@ int vka_tex_bc_sync_reads_pending(const int *ids, int n, vka_img *const *keep, i
     pthread_mutex_unlock(&g_tmu);
     nvn_pool_use(0);
     return pending;
+}
+int vka_tex_bc_sync_any_unkept(vka_img *const *keep, int nkeep) {
+    if (!vka_tex_bc_sync_any_pending()) return 0;
+    pthread_mutex_lock(&g_tmu);
+    int pending = 0;
+    for (int i = 0; i < g_nbc_sync && !pending; i++)
+        pending = g_bc_sync[i].im && !bc_sync_kept_locked(g_bc_sync[i].im, keep, nkeep);
+    pthread_mutex_unlock(&g_tmu);
+    return pending;
+}
+void vka_tex_bc_sync_flush_unkept(VkCommandBuffer cb, vka_img *const *keep, int nkeep, const char *where) {
+    if (!cb || !vka_tex_bc_sync_any_pending()) return;
+    pthread_mutex_lock(&g_tmu);
+    bc_sync_flush_locked(cb, NULL, 0, keep, nkeep, where);
+    pthread_mutex_unlock(&g_tmu);
 }
 void vka_tex_bc_sync_flush_reads(VkCommandBuffer cb, const int *ids, int n, vka_img *const *keep, int nkeep, const char *where) {
     if (!cb || !ids || n <= 0 || !vka_tex_bc_sync_any_pending()) return;

@@ -24,14 +24,17 @@ void main()
     if (any(greaterThan(ip, lim))) return;
     ivec2 dTexLim = textureSize(InputDepth, 0) - 1;
     ivec2 dHi = min(p.dbase + lim, dTexLim);
+    ivec2 bestOff = ivec2(0);
     float nz = 0.0;
     for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
         float dz = sanf(texelFetch(InputDepth, clamp(p.dbase + ip + ivec2(dx, dy), p.dbase, dHi), 0).x);
-        nz = max(nz, clamp(dz, 0.0, 1.0));
+        float cz = clamp(dz, 0.0, 1.0);
+        if (cz > nz) { nz = cz; bestOff = ivec2(dx, dy); }
     }
     ivec2 mvTexSize = textureSize(InputVelocity, 0);
     ivec2 mvRect = (p.mvSize.x > 0 && p.mvSize.y > 0) ? min(p.mvSize, max(mvTexSize - p.mvBase, ivec2(1))) : mvTexSize;
-    ivec2 mvPos = p.mvFullRes != 0 ? p.mvBase + (ip * mvRect + mvRect / 2) / ivec2(p.renderSize) : (p.mvBase + ip);
+    ivec2 mvIp = clamp(ip + bestOff, ivec2(0), lim);
+    ivec2 mvPos = p.mvFullRes != 0 ? p.mvBase + (mvIp * mvRect + mvRect / 2) / ivec2(p.renderSize) : (p.mvBase + mvIp);
     ivec2 mvHi = min(p.mvBase + mvRect - 1, mvTexSize - 1);
     vec2 rawMv = san2(texelFetch(InputVelocity, clamp(mvPos, p.mvBase, mvHi), 0).xy);
     vec2 motion = clamp(-2.0 * rawMv * p.mvs, vec2(-4.0), vec2(4.0));

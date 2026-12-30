@@ -244,8 +244,10 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             int mv_h = mv_full ? (oh < mv_avail_h ? oh : mv_avail_h) : (ih < mv_avail_h ? ih : mv_avail_h);
             int d_bx = o->base[DLSS_DEPTH][0] > 0 ? o->base[DLSS_DEPTH][0] : 0;
             int d_by = o->base[DLSS_DEPTH][1] > 0 ? o->base[DLSS_DEPTH][1] : 0;
-            if (D.lmode != 3) VLOG("DLSS stand-in: GSR2 depth VkFormat %d %ux%u, motion VkFormat %d %ux%u (%s, active %dx%d), colour VkFormat %d %ux%u, mv scale %.1f %.1f, flags %#x",
-                                    di->f.vk, di->w, di->h, mi->f.vk, mi->w, mi->h, mv_full ? "full-res" : "low-res", mv_w, mv_h, s->f.vk, s->w, s->h, o->mv[0], o->mv[1], o->flags);
+            int mv_render = mv_full && VKA_ENV("DM_VK_GSR2_MV_RENDER", 0) != 0;
+            if (D.lmode != 3 || f) VLOG("DLSS stand-in: GSR2 %dx%d -> %dx%d (slot %d, rst %d) depth VkFormat %d %ux%u, motion VkFormat %d %ux%u (%s, active %dx%d, norm %s), colour VkFormat %d %ux%u, mv scale %.1f %.1f, flags %#x",
+                                        iw, ih, ow, oh, ridx, (o->reset || f) ? 1 : 0, di->f.vk, di->w, di->h, mi->f.vk, mi->w, mi->h,
+                                        mv_full ? "full-res" : "low-res", mv_w, mv_h, mv_render ? "render" : "motion", s->f.vk, s->w, s->h, o->mv[0], o->mv[1], o->flags);
             // The tune: DM_VK_GSR2_TUNE when set (0..7, dev A/B), else the clarity step (the launcher's Motion clarity slider, DM_VK_GSR2_CLARITY 0..4, default 2 = m2)
             int ti = VKA_ENV("DM_VK_GSR2_TUNE", -1), cl = VKA_ENV("DM_VK_GSR2_CLARITY", 2); cl = cl < 0 ? 0 : cl > 4 ? 4 : cl;
             if (ti < 0 || ti >= G_NT) ti = G_CLARITY0 + cl;
@@ -255,12 +257,13 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             T.boxmotw = ovr(T.boxmotw, (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "boxmotw", NAN)); T.bsmov = ovr(T.bsmov, (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "bsmov", NAN));
             float sg = (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "mv", 1), kfov = (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "kfov", 1), minlerp = (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "minlerp", 0.3f), hmin = (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "hmin", 0.1f);
             float hsmov = T.hsmov < 0 ? T.hscale : T.hsmov;
-            float sig[20] = {sg, jsx, jsy, kfov, minlerp, hmin, (float)ti, sharp, 0, (float)cl, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, T.boxmotw, T.bsmov, 0, 0, 0};
+            float sig[20] = {sg, jsx, jsy, kfov, minlerp, hmin, (float)ti, sharp, 0, (float)cl, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, T.boxmotw, T.bsmov, (float)mv_render, 0, 0};
             if (memcmp(sig, D.lsig, sizeof sig) || D.lmode != 3) { memcpy(D.lsig, sig, sizeof sig);
                 VLOG("DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
-                     "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f",
-                     T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin); }
-            float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / (float)mv_w * sg, (o->mv[1] ? o->mv[1] : 1.0f) / (float)mv_h * sg};
+                     "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f, mv norm %s",
+                     T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin, mv_render ? "render" : "motion"); }
+            float mvn_w = (float)(mv_render ? iw : mv_w), mvn_h = (float)(mv_render ? ih : mv_h);
+            float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / mvn_w * sg, (o->mv[1] ? o->mv[1] : 1.0f) / mvn_h * sg};
             float rst = (o->reset || f) ? 1.0f : 0.0f;
             struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk; int32_t mv_full; int32_t mv_size[2], mv_base[2], dbase[2]; float pad[12]; } pc3 = {
                 {(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
