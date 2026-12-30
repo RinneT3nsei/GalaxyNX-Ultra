@@ -202,14 +202,86 @@ static int pace_thermal(float *headroom) {   // the thermal status (-1: not avai
     *headroom = th_mgr && th_hr ? th_hr(th_mgr, 0) : __builtin_nanf("");
     return s;
 }
-// Cached Android thermal status (AThermal_getCurrentThermalStatus: 0 none, 1 light, 2 moderate, 3 severe, 4+ critical, -1 unavailable), refreshed at most once every 2 s
+static int th_cpu_cap_pct(void) {
+    unsigned long top_cmax = 0; int top_pct = -1, big_pct = -1;
+    for (int k = 0; k < 16; k++) {
+        char p[96]; unsigned long cmax = 0, smax = 0; FILE *f;
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpufreq/policy%d/cpuinfo_max_freq", k);
+        if (!(f = fopen(p, "re"))) continue;
+        if (fscanf(f, "%lu", &cmax) != 1) cmax = 0;
+        fclose(f);
+        if (!cmax) continue;
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpufreq/policy%d/scaling_max_freq", k);
+        if (!(f = fopen(p, "re"))) continue;
+        if (fscanf(f, "%lu", &smax) != 1) smax = 0;
+        fclose(f);
+        if (!smax) continue;
+        int pct = (int)((uint64_t)smax * 100ull / (uint64_t)cmax);
+        if (cmax > top_cmax) { top_cmax = cmax; top_pct = pct; }
+        if (cmax >= 2500000ul && (big_pct < 0 || pct < big_pct)) big_pct = pct;
+    }
+    return big_pct >= 0 ? big_pct : top_pct;
+}
+static int th_gpu_cap_pct(void) {
+    static unsigned long boot_max; static int scanned;
+    if (!scanned) {
+        scanned = 1;
+        FILE *f = fopen("/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies", "re");
+        if (f) {
+            unsigned long v = 0;
+            while (fscanf(f, "%lu", &v) == 1) if (v > boot_max) boot_max = v;
+            fclose(f);
+        }
+    }
+    static const char *const pp[2] = {"/sys/class/kgsl/kgsl-3d0/max_gpuclk", "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq"};
+    unsigned long cur_max = 0;
+    for (int k = 0; k < 2; k++) {
+        FILE *f = fopen(pp[k], "re");
+        if (!f) continue;
+        if (fscanf(f, "%lu", &cur_max) != 1) cur_max = 0;
+        fclose(f);
+        if (cur_max) break;
+    }
+    if (!cur_max) return -1;
+    if (cur_max > boot_max) boot_max = cur_max;
+    return (int)((uint64_t)cur_max * 100ull / (uint64_t)boot_max);
+}
+// Cached effective thermal status (0 none, 1 light, 2 moderate/throttling, 3 severe, 4+ critical, -1 unavailable), refreshed at most once every 2 s.
+// Combines AThermal_getCurrentThermalStatus with headroom, CPU big/prime cap ratio, and KGSL max_gpuclk cap ratio so vendor DVFS throttling (e.g. Samsung S24U)
+// triggers the KGSL floor guard even when AThermal stays at 0/1.
 int vka_thermal_status_cached(void) {
     static _Atomic int cached = -1; static _Atomic uint64_t at;
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t t = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec + 1;
     uint64_t a = atomic_load_explicit(&at, memory_order_relaxed);
     if (!a || t - a >= 2000000000ull) {
-        atomic_store_explicit(&cached, th_status(), memory_order_relaxed);
+        int s = th_status();
+        float hr = th_mgr && th_hr ? th_hr(th_mgr, 10) : __builtin_nanf("");
+        int hr_ok = (hr == hr && hr >= 0.0f && hr < 10.0f);
+        int cpu_pct = th_cpu_cap_pct();
+        int gpu_pct = th_gpu_cap_pct();
+        int eff;
+        if (s < 0 && !hr_ok && cpu_pct < 0 && gpu_pct < 0) {
+            eff = -1;
+        } else {
+            int prev = atomic_load_explicit(&cached, memory_order_relaxed);
+            eff = s >= 0 ? s : 0;
+            if (eff < 2 && ((hr_ok && hr >= 0.90f) || (cpu_pct >= 0 && cpu_pct < 70) || (gpu_pct >= 0 && gpu_pct < 85))) {
+                eff = 2;
+            } else if (prev >= 2 && eff < 2 &&
+                       ((hr_ok && hr >= 0.80f) || (cpu_pct >= 0 && cpu_pct < 78) || (gpu_pct >= 0 && gpu_pct < 92))) {
+                eff = 2;
+            } else if (eff < 1 && ((hr_ok && hr >= 0.80f) || (cpu_pct >= 0 && cpu_pct < 85) || (gpu_pct >= 0 && gpu_pct < 95))) {
+                eff = 1;
+            }
+            if (eff >= 2 && eff > s && prev < 2) {
+                static _Atomic int nlog;
+                if (atomic_fetch_add_explicit(&nlog, 1, memory_order_relaxed) < 16)
+                    VLOG("thermal guard (effective %d vs AThermal %d): headroom=%.2f, cpu_cap=%d%%, gpu_cap=%d%%",
+                         eff, s, hr_ok ? hr : -1.0f, cpu_pct, gpu_pct);
+            }
+        }
+        atomic_store_explicit(&cached, eff, memory_order_relaxed);
         atomic_store_explicit(&at, t, memory_order_relaxed);
     }
     return atomic_load_explicit(&cached, memory_order_relaxed);

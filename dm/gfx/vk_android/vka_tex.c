@@ -2579,7 +2579,7 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     vktl_cfg cfg = img_cfg();
     int env = VKA_ENV("DM_VK_IMG_LIMIT_MB", 0);
     g_img_pinned = env > 0;
-    if (g_img_lim && cur_frame < g_lim_frame + (g_psi.pressed ? 15 : 60)) return;
+    if (g_img_lim && cur_frame < g_lim_frame + (g_psi.pressed ? 15 : 30)) return;
     g_lim_frame = cur_frame;
     uint64_t imgs = g_img_bytes + vka_imem_zbytes();
     vktl_in in = {.img_bytes = imgs, .psi_some10 = -1};
@@ -2605,12 +2605,12 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : vktl_limit(&in, &cfg, pressed), old = g_img_lim;
     // GalaxyNX S24U: Switch 2 profiles with >4 GiB app_pool (e.g. Hogwarts Legacy Switch 2 at 6 GiB) already use ~5 GiB for guest alias + placed pools.
     // On <=12 GiB phones where Android PSI stays unread/quiet until lmkd kills the process, letting the image cache grow to 3.5+ GiB (28k images) triggers
-    // heavy zRAM swap thrashing (175 ms/frame recording) and oom-android. Cap automatic image cache to 1792 MiB (or working set + 128 MiB up to 2304 MiB) unless DM_VK_IMG_LIMIT_MB is set.
+    // heavy zRAM swap thrashing (175 ms/frame recording) and oom-android. Cap automatic image cache to 1280 MiB (or working set + 128 MiB up to 1536 MiB) unless DM_VK_IMG_LIMIT_MB is set.
     int s2_cap = 0;
     if (env <= 0 && (uint64_t)DM_GAME_APP_POOL > (4ull << 30) && in.mem_total && in.mem_total <= VKTL_12GB) {
-        uint64_t cap = 1792 * VKTL_MIB;
+        uint64_t cap = 1280 * VKTL_MIB;
         uint64_t ws_cap = in.ws_bytes + 128 * VKTL_MIB;
-        if (ws_cap > cap) cap = ws_cap > 2304 * VKTL_MIB ? 2304 * VKTL_MIB : ws_cap;
+        if (ws_cap > cap) cap = ws_cap > 1536 * VKTL_MIB ? 1536 * VKTL_MIB : ws_cap;
         if (lim > cap) { lim = cap; s2_cap = 1; }
     }
     // The state vktl_pressure_limit gives RAM back in, and so the one vktl_evictable may take a GPU-written image in: the policy's own shrink mark, not a literal. With the

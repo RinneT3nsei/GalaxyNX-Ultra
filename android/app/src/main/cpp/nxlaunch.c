@@ -667,14 +667,23 @@ static long cpu_max_khz(int c) {
 }
 static int is_bg_thread(const char *name) {
     return !strncmp(name, "vk-pso", 6) || !strcmp(name, "vk-prewarm") || !strcmp(name, "vk-cswarm")
-        || !strcmp(name, "vk-cslane") || !strcmp(name, "vk-pcache") || !strcmp(name, "dm-lfthreads");
+        || !strcmp(name, "vk-cslane") || !strcmp(name, "vk-pcache") || !strcmp(name, "dm-lfthreads")
+        || !strcmp(name, "vk-maps") || !strcmp(name, "dm-giveback") || !strcmp(name, "vk-shot") || !strcmp(name, "nxlog");
+}
+static int thread_group(const char *name) {
+    if (!strcmp(name, "vk-replay")) return 1;
+    if (!strcmp(name, "vk-enc") || !strcmp(name, "vk-present") || !strcmp(name, "vk-complete")
+        || !strcmp(name, "vk-tlsig") || !strcmp(name, "vk-upload") || !strcmp(name, "vk-gate")) return 3;
+    if (!strncmp(name, "0x", 2)) return 2;
+    if (is_bg_thread(name)) return 4;
+    return 0;
 }
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls, jboolean separateMain) {   // PEANUTS
     (void)env; (void)cls;
     // Snapdragon 8 Gen 3 for Galaxy (SM8650-AC) 4-cluster topology:
-    //   cpu0-1: 2x Cortex-A520 (little, ~2.27 GHz) — background PSO compilers & diagnostics (bg = cpu0-3)
-    //   cpu2-3: 2x Cortex-A720 (low-mid, ~2.96 GHz) — guest workers & background PSO compilers
-    //   cpu4-6: 3x Cortex-A720 (high-mid, ~3.15 GHz) — guest main (0x1001), vk-enc, vk-present
+    //   cpu0-1: 2x Cortex-A520 (little, ~2.27 GHz) — background PSO compilers & diagnostics (bg = cpu0-1)
+    //   cpu2-3: 2x Cortex-A720 (low-mid, ~2.96 GHz) — guest workers
+    //   cpu4-6: 3x Cortex-A720 (high-mid, ~3.15 GHz) — guest main (0x1001), vk-enc, vk-present, vk-complete, vk-tlsig, vk-upload, vk-gate
     //   cpu7:   1x Cortex-X4   (prime, ~3.39 GHz) — vk-replay exclusively
     static cpu_set_t fast, high_mid, mid, bg; static int ready;
     if (!ready) {
@@ -690,7 +699,6 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             else if (k * 4 >= top * 3) {
                 CPU_SET(c, &mid);
                 if (second > 0 && k == second) CPU_SET(c, &high_mid);
-                else CPU_SET(c, &bg);
             } else {
                 CPU_SET(c, &bg);
             }
@@ -722,10 +730,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         FILE *f = fopen(path, "r"); if (!f) continue;
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
-        int g = !strcmp(name, "vk-replay") ? 1
-              : (!strcmp(name, "vk-enc") || !strcmp(name, "vk-present")) ? 3
-              : !strncmp(name, "0x", 2) ? 2
-              : is_bg_thread(name) ? 4 : 0;
+        int g = thread_group(name);
         if (!g) continue;
         // During blocking startup prewarm (before guest entry), keep vk-prewarm / vk-psopre off little cores so cold driver prewarm runs ~3x faster on X4/A720.
         if (g == 4 && nxhost_prewarm_startup_active && nxhost_prewarm_startup_active()
@@ -755,7 +760,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_unpinThreads(JNIEnv *env
         FILE *f = fopen(path, "r"); if (!f) continue;
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
-        if (strcmp(name, "vk-replay") && strcmp(name, "vk-enc") && strcmp(name, "vk-present") && strncmp(name, "0x", 2) && !is_bg_thread(name)) continue;
+        if (!thread_group(name)) continue;
         if (!sched_setaffinity(tid, sizeof all, &all)) freed++;   // the kernel keeps them to the cpuset's cores
     }
     closedir(d);

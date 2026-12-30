@@ -39,7 +39,7 @@ struct pn_kgsl_setprop { unsigned int type; void *value; size_t sizebytes; };
 #define PN_KGSL_GPUMEM_ALLOC_ID _IOWR(0x09, 0x34, struct pn_kgsl_gpumem_alloc_id)
 #define PN_KGSL_GPU_COMMAND     _IOWR(0x09, 0x4A, struct pn_kgsl_gpu_command)
 #define PN_KGSL_SETPROPERTY     _IOW(0x09, 0x32, struct pn_kgsl_setprop)
-enum { PN_CTX_NO_GMEM_ALLOC = 0x2, PN_CTX_PREAMBLE = 0x10, PN_PWR_CONSTRAINT = 0x800, PN_CMDLIST_IB = 0x1, PN_PROP_PWR_CONSTRAINT = 0x12, PN_CONSTRAINT_PWRLEVEL = 1, PN_PWR_MAX = 1 };
+enum { PN_CTX_NO_GMEM_ALLOC = 0x2, PN_CTX_PREAMBLE = 0x10, PN_PWR_CONSTRAINT = 0x800, PN_CMDLIST_IB = 0x1, PN_PROP_PWR_CONSTRAINT = 0x12, PN_CONSTRAINT_NONE = 0, PN_CONSTRAINT_PWRLEVEL = 1, PN_PWR_MAX = 1 };
 #define PN_CP_NOP 0x70108000u   // type-7 packet, CP_NOP (0x10), no payload, with its parity bits
 
 static int ioc(int fd, unsigned long req, void *arg) { int r; do r = ioctl(fd, req, arg); while (r < 0 && (errno == EINTR || errno == EAGAIN)); return r < 0 ? -errno : 0; }
@@ -48,6 +48,7 @@ static int env_int(const char *k, int def) { const char *e = getenv(k); return e
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic int g_state;   // 0 not set up, 1 ready, -1 off (switched off, or set-up failed)
+static _Atomic int g_active;  // 1 when PN_CONSTRAINT_PWRLEVEL is currently installed on g_ctx
 static int g_fd = -1; static unsigned g_ctx, g_buf_id; static uint64_t g_buf_va; static _Atomic uint64_t g_last_ns; static uint64_t g_beats, g_fail;
 
 static int setup(void) {
@@ -69,6 +70,7 @@ static int setup(void) {
     unsigned lv = PN_PWR_MAX; struct pn_kgsl_device_constraint dc = {PN_CONSTRAINT_PWRLEVEL, g_ctx, &lv, sizeof lv}; struct pn_kgsl_setprop sp = {PN_PROP_PWR_CONSTRAINT, &dc, sizeof dc};
     r = ioc(g_fd, PN_KGSL_SETPROPERTY, &sp);
     if (r) { PLOG("GPU clock floor beat: the constraint was refused (%d): off", r); goto fail; }
+    atomic_store_explicit(&g_active, 1, memory_order_release);
     PLOG("GPU clock floor beat: kernel context %u with KGSL_CONTEXT_PWR_CONSTRAINT, highest clock; one CP_NOP per replayed submission, at most every %d ms (PN_GPU_FLOOR_BEAT=0: off)",
          g_ctx, env_int("PN_GPU_FLOOR_BEAT_MS", 30));
     return 1;
@@ -83,13 +85,35 @@ fail:
 // (about 24 submissions a frame). Off, the floor lapses within the kernel's interval
 void peanuts_gpu_floor_beat(int pct, int ms) {
     int st = atomic_load_explicit(&g_state, memory_order_acquire);
-    if (pct <= 0 || st < 0) return;
+    if (st < 0) return;
+    if (pct <= 0) {
+        if (st > 0 && atomic_load_explicit(&g_active, memory_order_acquire)) {
+            pthread_mutex_lock(&g_mu);
+            if (atomic_load_explicit(&g_state, memory_order_relaxed) > 0 && atomic_load_explicit(&g_active, memory_order_relaxed)) {
+                unsigned lv0 = 0;
+                struct pn_kgsl_device_constraint dc = {PN_CONSTRAINT_NONE, g_ctx, &lv0, sizeof lv0};
+                struct pn_kgsl_setprop sp = {PN_PROP_PWR_CONSTRAINT, &dc, sizeof dc};
+                ioc(g_fd, PN_KGSL_SETPROPERTY, &sp);
+                atomic_store_explicit(&g_active, 0, memory_order_release);
+            }
+            pthread_mutex_unlock(&g_mu);
+        }
+        return;
+    }
     uint64_t now = mono_ns();
-    if (st > 0 && now - atomic_load_explicit(&g_last_ns, memory_order_relaxed) < (uint64_t)ms * 1000000ull) return;
+    if (st > 0 && atomic_load_explicit(&g_active, memory_order_acquire) &&
+        now - atomic_load_explicit(&g_last_ns, memory_order_relaxed) < (uint64_t)ms * 1000000ull) return;
     pthread_mutex_lock(&g_mu);
     st = atomic_load_explicit(&g_state, memory_order_relaxed);
     if (!st) { st = setup(); atomic_store_explicit(&g_state, st, memory_order_release); }
     if (st > 0) {
+        if (!atomic_load_explicit(&g_active, memory_order_relaxed)) {
+            unsigned lv = PN_PWR_MAX;
+            struct pn_kgsl_device_constraint dc = {PN_CONSTRAINT_PWRLEVEL, g_ctx, &lv, sizeof lv};
+            struct pn_kgsl_setprop sp = {PN_PROP_PWR_CONSTRAINT, &dc, sizeof dc};
+            if (!ioc(g_fd, PN_KGSL_SETPROPERTY, &sp))
+                atomic_store_explicit(&g_active, 1, memory_order_release);
+        }
         struct pn_kgsl_command_object o = {0, g_buf_va, 4, PN_CMDLIST_IB, g_buf_id};
         struct pn_kgsl_gpu_command gc = {0}; gc.flags = PN_PWR_CONSTRAINT; gc.cmdlist = (uint64_t)(uintptr_t)&o; gc.cmdsize = sizeof o; gc.numcmds = 1; gc.context_id = g_ctx;
         int r = ioc(g_fd, PN_KGSL_GPU_COMMAND, &gc);
@@ -98,6 +122,7 @@ void peanuts_gpu_floor_beat(int pct, int ms) {
             if (g_fail++ < 4) PLOG("GPU clock floor beat: submit refused (%d)%s", r, g_fail >= 4 ? ": off" : "");
             if (g_fail >= 4) {
                 if (g_fd >= 0) { close(g_fd); g_fd = -1; }
+                atomic_store_explicit(&g_active, 0, memory_order_release);
                 atomic_store_explicit(&g_state, -1, memory_order_release);
             }
         }
