@@ -158,8 +158,14 @@ static timg *img_make(const tb_t *t, int is2d) {   // (g_mu held)
         }
     }
     int mut = nfl > 1;
-    VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .viewFormatCount = nfl, .pViewFormats = fls};
-    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = mut && VKA_ENV("DM_VK_UBWC", 1) ? &fli : NULL,
+    // GalaxyNX S24U: Turnip a7xx keeps UBWC across mutable format lists (ubwc_all_formats_compatible), corrupting cross-class raw/int views unless compression is disabled.
+    int rawv = 0;
+    if (mut && V.comp_ctl && VKA_ENV("DM_VK_UBWC_RAWVIEW", 1)) {
+        for (uint32_t j = 0; j < nfl; j++) if (fls[j] != t->f.vk && fls[j] != t->f.view) { rawv = 1; break; }
+    }
+    VkImageCompressionControlEXT icc = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
+    VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .pNext = rawv ? &icc : NULL, .viewFormatCount = nfl, .pViewFormats = fls};
+    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = mut && VKA_ENV("DM_VK_UBWC", 1) ? &fli : rawv ? (const void *)&icc : NULL,
                             .flags = mut ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0, .imageType = is2d ? VK_IMAGE_TYPE_2D : VK_IMAGE_TYPE_1D,
                             .format = t->f.vk, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};

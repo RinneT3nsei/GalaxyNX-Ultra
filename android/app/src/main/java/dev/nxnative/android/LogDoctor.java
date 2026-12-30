@@ -679,8 +679,8 @@ final class LogDoctor {
         if (s.thermalThrottleHits > 0) {
             tips.add("Телефон достигал Samsung thermal ≥ 3 (возможен троттлинг). Используйте внешний кулер или проверьте пресет «Без троттл-капа» (DM_THERMAL_CAP=0) в Эксперте.");
         }
-        if (s.writeFaultSpikes > 0 && !"0".equals(s.tbufCopy)) {
-            tips.add("Замечены всплески write-fault памяти: включите пресет «No Tbuf Copy» (DM_VK_TBUF_COPY=0) в Эксперте.");
+        if (s.writeFaultSpikes > 0) {
+            tips.add("Замечены всплески write-fault памяти: убедитесь, что отключён «No Tbuf Copy» и активна адаптивная защита DM_VK_REUP_SAME_RETIRE=1 (по умолчанию).");
         }
         if (s.cacheSaveStalls > 0) {
             tips.add("Были задержки сохранения кэша шейдеров (cache save) — на новой сборке порог уже снижен до 12 МБ.");

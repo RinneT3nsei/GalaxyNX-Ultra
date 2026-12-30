@@ -452,7 +452,13 @@ final class TouchControls extends View {
             if (pass == 0) nHost = n;
         }
         Arrays.fill(held, false); ownPtr.clear();
-        tr = 10 * u; tx = w / 2f; ty = m + tr;   // small and faint (onDraw); its touch area is larger (onToggle)
+        // GalaxyNX S24U: keep the top-center show/hide toggle button clear of the top display cutout and top-center HUD pill (FPS / Temp / RAM)
+        int topCutout = 0;
+        android.view.WindowInsets wi = getRootWindowInsets();
+        if (wi != null && wi.getDisplayCutout() != null) topCutout = wi.getDisplayCutout().getSafeInsetTop();
+        boolean hudTopCenter = host && Prefs.overlay(getContext()) && dev.peanuts.overlay.Hud.isTopCenter(getContext());
+        tr = 10 * u; tx = w / 2f;
+        ty = hudTopCenter ? Math.max(m + tr, topCutout + 44f * dp + tr) : Math.max(m + tr, topCutout + 8f * dp + tr);   // small and faint (onDraw); its touch area is larger (onToggle)
         // The host's units: centres normalized to the view, radii in units of its height; a stick's grab ring is its own (input_map.c)
         float[] f = new float[nHost * 6];
         for (int i = 0; i < nHost; i++) {

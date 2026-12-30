@@ -51,9 +51,11 @@ static const g_tune G_TUNES[] = {
 };
 enum { G_NT = sizeof G_TUNES / sizeof G_TUNES[0], G_CLARITY0 = 3 };
 static float ovr(float v, float o) { return isnan(o) ? v : o; }
+typedef struct { uint32_t w, h; wimg ycc, mdc, mda[2], luma[2]; } gsr_rslot;
 static struct {
     int state; VkDescriptorSetLayout dsl; VkPipelineLayout lay; VkPipeline p[NPIPE]; VkSampler ns, ls; int blit_ok; VkFormat blit_fmt;
-    wimg t, e, r, ycc, mda[2], mdc, luma[2], h[2];   // FSR 1: t (render size); both: e (scene colour), r (RCAS); GSR2: ycc, mda, mdc, luma (render size), h (history)
+    wimg t, e, r, h[2];   // FSR 1: t (render size); both: e (scene colour), r (RCAS); GSR2: rs[0..1] (2-slot dynamic-res render cache), h (history)
+    gsr_rslot rs[2]; int rcur; uint32_t liw, lih, low, loh;
     int m, hc, lmode; uint64_t n; float lsig[20];
 } D;
 
@@ -203,16 +205,23 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         if (!dv || !mv) { VRED_ONCE("DLSS stand-in: GSR2 without a sampled depth (%s) or motion (%s) image: FSR 1 instead", dv ? "ok" : "none", mv ? "ok" : "none"); mode = 2; }
         else {
             if (o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1]) VRED_ONCE("DLSS stand-in: depth / motion rectangles away from the origin: read from the origin");
-            int f = 0, g;
-            if (!(g = wimg_get(cb, &D.ycc, iw, ih)) || !(g = wimg_get(cb, &D.mdc, iw, ih))) return 0;
+            // GalaxyNX S24U: 2-slot dynamic-res render cache avoids vkAllocateMemory/vkFreeMemory churn on 960x540 <-> 800x450 switches while always resetting GSR2 history on size change
+            int ridx = (D.rs[0].ycc.img && D.rs[0].w == (uint32_t)iw && D.rs[0].h == (uint32_t)ih) ? 0
+                     : (D.rs[1].ycc.img && D.rs[1].w == (uint32_t)iw && D.rs[1].h == (uint32_t)ih) ? 1
+                     : (D.rs[0].ycc.img ? (D.rcur ^ 1) : 0);
+            D.rcur = ridx; gsr_rslot *rs = &D.rs[ridx];
+            int f = (D.lmode != 3 || D.liw != (uint32_t)iw || D.lih != (uint32_t)ih || D.low != (uint32_t)ow || D.loh != (uint32_t)oh), g;
+            if (!(g = wimg_get(cb, &rs->ycc, iw, ih))) return 0; f |= g == 2;
+            if (!(g = wimg_get(cb, &rs->mdc, iw, ih))) return 0; f |= g == 2;
             for (int k = 0; k < 2; k++) {
-                if (!(g = wimg_get(cb, &D.mda[k], iw, ih))) return 0; f |= g == 2;
-                if (!(g = wimg_get(cb, &D.luma[k], iw, ih))) return 0; f |= g == 2;
+                if (!(g = wimg_get(cb, &rs->mda[k], iw, ih))) return 0; f |= g == 2;
+                if (!(g = wimg_get(cb, &rs->luma[k], iw, ih))) return 0; f |= g == 2;
                 if (!(g = wimg_get(cb, &D.h[k], ow, oh))) return 0; f |= g == 2;
             }
+            rs->w = (uint32_t)iw; rs->h = (uint32_t)ih;
+            D.liw = (uint32_t)iw; D.lih = (uint32_t)ih; D.low = (uint32_t)ow; D.loh = (uint32_t)oh;
             if (D.t.img) wimg_retire(&D.t);
             if (!wimg_get(cb, &D.e, ow, oh) || !wimg_get(cb, &D.r, ow, oh)) return 0;
-            if (D.lmode != 3) f = 1;   // a switch back into GSR2 starts the history again
             vka_barrier(cb);
             // NGX MVLowRes (flags & 2): when 0 and the motion texture is larger than render size (e.g. UE4 Switch 2 1920x1080 motion with 960x540 colour),
             // sample across the full motion texture and scale motion vectors by its dimensions instead of render size
@@ -239,21 +248,22 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk; int32_t mv_full; float pad[18]; } pc3 = {{(float)iw, (float)ih}, {1.0f / iw, 1.0f / ih}, {mvs[0], mvs[1]}, kfov, rst, {sx, sy},
                 T.vrej, T.vlo, T.vk, mv_full, {0}};
             int m = D.m ^ 1;
-            { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GCONV, in, sm, D.ycc.view, D.mda[m].view, &pc3, iw, ih); }
-            { VkImageView in[4] = {D.luma[m ^ 1].view, D.mda[m].view, D.ycc.view, D.mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GACT, in, sm, D.mdc.view, D.luma[m].view, &pc3, iw, ih); }
+            { VkImageView in[4] = {dv, cv, mv, dv}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GCONV, in, sm, rs->ycc.view, rs->mda[m].view, &pc3, iw, ih); }
+            { VkImageView in[4] = {rs->luma[m ^ 1].view, rs->mda[m].view, rs->ycc.view, rs->mda[m ^ 1].view}; VkSampler sm[4] = {D.ns, D.ns, D.ns, D.ns}; dpass(cb, P_GACT, in, sm, rs->mdc.view, rs->luma[m].view, &pc3, iw, ih); }
             D.m = m;
             int cur = D.hc ^ 1; float area = (float)ow * oh / ((float)iw * ih), sr = area * area * area;
             struct { float rs[2], os[2], rr[2], orr[2], jit[2], scale[2], minlerp, reset; int32_t tm, tap9; float hmin, motw, boxtol, boxmotw, hscale, mlo, mrcp, hsmov, afmot, bsmov, hcr, mvnear, pad[4]; } pc1 = {
                 {(float)iw, (float)ih}, {(float)ow, (float)oh}, {1.0f / iw, 1.0f / ih}, {1.0f / ow, 1.0f / oh}, {jx, jy}, {(float)ow / iw, sr < T.sfcap ? sr : T.sfcap}, minlerp, rst, 1, 1,
                 hmin, T.motw, T.boxtol3, T.boxmotw, T.hscale, T.mlo, T.mhi > T.mlo ? 1.0f / (T.mhi - T.mlo) : 0.0f, hsmov, T.afmot, T.bsmov, T.hcr, T.mvnear, {0}};
             _Static_assert(sizeof pc1 == 128 && sizeof pc3 == 128, "push constants");
-            { VkImageView in[4] = {D.h[D.hc].view, D.mdc.view, D.ycc.view, D.ycc.view}; VkSampler sm[4] = {D.ls, D.ls, D.ns, D.ns}; dpass(cb, P_GUP, in, sm, D.h[cur].view, D.e.view, &pc1, ow, oh); }
+            { VkImageView in[4] = {D.h[D.hc].view, rs->mdc.view, rs->ycc.view, rs->ycc.view}; VkSampler sm[4] = {D.ls, D.ls, D.ns, D.ns}; dpass(cb, P_GUP, in, sm, D.h[cur].view, D.e.view, &pc1, ow, oh); }
             D.hc = cur;
             how = "GSR2 3-pass + RCAS";
         }
     }
     if (mode == 2) {
-        if (D.ycc.img) { wimg_retire(&D.ycc); wimg_retire(&D.mdc); for (int k = 0; k < 2; k++) { wimg_retire(&D.mda[k]); wimg_retire(&D.luma[k]); wimg_retire(&D.h[k]); } }
+        for (int r = 0; r < 2; r++) if (D.rs[r].ycc.img) { wimg_retire(&D.rs[r].ycc); wimg_retire(&D.rs[r].mdc); for (int k = 0; k < 2; k++) { wimg_retire(&D.rs[r].mda[k]); wimg_retire(&D.rs[r].luma[k]); } D.rs[r].w = D.rs[r].h = 0; }
+        for (int k = 0; k < 2; k++) if (D.h[k].img) wimg_retire(&D.h[k]);
         if (!wimg_get(cb, &D.t, iw, ih) || !wimg_get(cb, &D.e, ow, oh) || !wimg_get(cb, &D.r, ow, oh)) return 0;
         vka_barrier(cb);
         float un = (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "unjitter", 1);

@@ -81,6 +81,21 @@ public final class Hud {
     /** The place: the player's, else the top centre for the pill and the top right for the taller table and classic blocks */
     static String corner(SharedPreferences p) { return p.getString(CORNER, "pill".equals(style(p)) ? "tc" : "tr"); }
 
+    /** GalaxyNX S24U: whether the HUD overlay is placed at top-center (so TouchControls toggle button & warmView stay clear of it) */
+    public static boolean isTopCenter(Context c) { return "tc".equals(corner(prefs(c))); }
+
+    /** GalaxyNX S24U: Android Gravity matching the user's HUD corner (for the fallback Android TextView fps before host overlay draws) */
+    public static int gravity(Context c) {
+        switch (corner(prefs(c))) {
+            case "tl": return android.view.Gravity.TOP | android.view.Gravity.START;
+            case "bl": return android.view.Gravity.BOTTOM | android.view.Gravity.START;
+            case "br": return android.view.Gravity.BOTTOM | android.view.Gravity.END;
+            case "tc": return android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+            case "bc": return android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+            default:   return android.view.Gravity.TOP | android.view.Gravity.END;
+        }
+    }
+
     /** The preset the sheet names: the player's, else Normal for the pill and Full (every item on, Prefs.overlayItem's default) for the others */
     static String preset(SharedPreferences p) { return p.getString(PRESET, "pill".equals(style(p)) ? "normal" : HudSettings.DEFAULT_PRESET); }
 

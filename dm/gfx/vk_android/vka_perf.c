@@ -123,7 +123,14 @@ void vka_perf_thread(int nice) {
 // holds the frame rate low after the phone cools is open (peanuts-docs/reference/frame-rate.md "A dynamic interval that does not step back up after the phone cools on the Vulkan
 // replay"): DM_VK_ADPF_SPAN=100 is that A/B arm, the default stays until a phone run shows it helps
 int64_t vka_cap_period_clamp(int64_t ns);   // PEANUTS: the active frame cap's period as the shortest (vka_dev.c, the GPU floor's rule too)
-static int span_pct(void) { int vka_floor_adpf(void); int p = VKA_ENV("DM_VK_ADPF_SPAN", -1); if (p < 0) p = vka_floor_adpf() ? 100 : 0; return p <= 0 ? 0 : p > 100 ? 100 : p; }
+static int span_pct(void) {
+    int vka_floor_adpf(void);
+    int vka_floor_kgsl_suppressed(void) __attribute__((weak));
+    int p = VKA_ENV("DM_VK_ADPF_SPAN", -1);
+    // GalaxyNX S24U: when thermal guard suppresses binary max-clock KGSL floor, enable ADPF span+GPU reporting so PowerHAL holds intermediate GPU clocks instead of dropping blind to 231 MHz
+    if (p < 0) p = (vka_floor_adpf() || (&vka_floor_kgsl_suppressed && vka_floor_kgsl_suppressed())) ? 100 : 0;
+    return p <= 0 ? 0 : p > 100 ? 100 : p;
+}
 static int64_t span_target(double period_s, int pct) { (void)period_s; int64_t vka_floor_period_ns(void); return vka_floor_period_ns() * pct / 100; }
 uint64_t vka_floor_span_of(uint64_t f); uint64_t vka_frame_start_ns(uint64_t f); uint64_t now_ns(void);
 static void pace_tick(double period_s);

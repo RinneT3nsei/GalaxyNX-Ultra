@@ -44,8 +44,7 @@ pad_layout	full
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
 shader_note	Hogwarts Legacy Switch 2 shaders (self_split on-device bring-up)
 
-# S24U: UE4 FGPUSkinCache aligned read-only texel buffers viewed in place (DM_VK_TBUF_COPY overrides)
-tbuf_copy	off
+# S24U: keep DM_VK_TBUF_COPY=1 + DM_VK_TBUF_STATIC=1 (default) so static UE4 skinning buffers run zero-copy while dynamic per-frame light/morph/particle buffers stay snapshotted without tearing
 # S24U: default-gate epoch 3 enables DM_VK_IMG_DEAD, DM_VK_TEX_LINGER_FRESH, DM_VK_REUP_SAME, DM_VK_UB_INC, DM_VK_IMG_GPU_ONCE, DM_VK_IMG_DECL_REMAKE
 baseline	3
 # S24U: UE4 steps by elapsed real time; present_interval display ignores the game's 30 fps interval=2 lock so the launcher's FPS cap (30 / 40 / 45 / 60 fps) works at full range

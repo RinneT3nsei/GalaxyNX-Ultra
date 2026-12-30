@@ -468,7 +468,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 warmView.setBackground(bg);
                 warmView.setMaxWidth(Math.round(460 * dp));
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                lp.topMargin = Math.round(16 * dp);
+                lp.topMargin = Math.round((overlayOn() && dev.peanuts.overlay.Hud.isTopCenter(this) ? 54 : 16) * dp);
                 rootView.addView(warmView, panel != null ? rootView.indexOfChild(panel) : rootView.getChildCount(), lp);
                 Native.note("preparing graphics: notice shown (" + n + " pipelines waiting)");
             }
@@ -509,6 +509,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         fps.setVisibility(!host && t != null ? View.VISIBLE : View.GONE);
         tag.setVisibility(!host && g != null ? View.VISIBLE : View.GONE);
         if (!host && t != null) {
+            int wantG = dev.peanuts.overlay.Hud.gravity(this);
+            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) fps.getLayoutParams();
+            if (flp.gravity != wantG) { flp.gravity = wantG; fps.setGravity(wantG); fps.setLayoutParams(flp); }
             String k = Overlay.key(t);
             if (!k.equals(fpsShown)) { fps.setText(t); fpsShown = k; }   // the same text again would lay the window out again for nothing
         }

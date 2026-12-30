@@ -1048,7 +1048,7 @@ static void sblk_trim(uint64_t done, uint64_t udone) {
     for (sblk **pp = &g_busy; *pp;) {
         sblk *b = *pp;
         int id = sblk_idle(b, done, udone);
-        if (id && (b->size > (16u << 20) || idle + b->size > (64u << 20))) {
+        if (id && (b->size > (16u << 20) || idle + b->size > (96u << 20))) {
             *pp = b->next; vk.vkUnmapMemory(V.dev, b->mem); vk.vkDestroyBuffer(V.dev, b->buf, NULL); vk.vkFreeMemory(V.dev, b->mem, NULL);
             atomic_fetch_sub(&g_scratch_bytes, b->size); atomic_fetch_sub(&g_scratch_n, 1); free(b);
         } else { if (id) idle += b->size; pp = &b->next; }
@@ -1091,7 +1091,7 @@ void vka_scratch_retire(uint64_t fence) { retire(0, fence); }
 // in: one submission that makes hundreds of images (Mario Kart World 1.8.0 at boot: 29,000 images, 1.5 GB of staging in one submission) no longer holds all of it.
 // When the batches in flight hold more than DM_VK_UPLOAD_INFLIGHT_MB (live, default 256) of staging, the replay thread waits for the oldest. Only a new image is safe here:
 // nothing recorded earlier in the submission reads it (a re-upload of a live image stays in the submission, in order with the draws before it).
-enum { NUP = 16 };
+enum { NUP = 32 };
 static struct { VkCommandBuffer cb; uint64_t val; } g_ub[NUP];
 static VkCommandPool g_upool; static uint64_t g_uval; static int g_ui = -1; static unsigned g_unext;   // g_ui: the open batch's slot (-1: none); replay thread only
 static uint64_t g_n_ubatch, g_n_uwait, g_uwait_ns;
@@ -1257,6 +1257,8 @@ void vka_floor_present(uint64_t dt_ns) {
 }
 static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
 static int g_kg_host;   // KGSL host DCVS: only "highest" (1) or default governor (0)   // PEANUTS: #506
+static _Atomic int g_th_guard;
+int vka_floor_kgsl_suppressed(void) { return atomic_load_explicit(&g_th_guard, memory_order_relaxed) != 0; }
 static int floor_auto(int top, uint64_t f) {
     double mtl_gpu_ms(uint64_t f);   // PEANUTS: GPU busy time for host-DCVS headroom check
     int vka_thermal_status_cached(void) __attribute__((weak));   // GalaxyNX S24U: thermal-aware KGSL floor guard
@@ -1265,16 +1267,18 @@ static int floor_auto(int top, uint64_t f) {
     if (f == last_f) return cur;
     last_f = f;
     // GalaxyNX S24U: on host-DCVS ("highest only" KGSL kernels like Snapdragon 8 Gen 3 + Turnip), forcing 100% (1000 MHz)
-    // once thermal status reaches Light/Moderate (>= 1) cooks the SoC into a 629/366 MHz thermal cliff. Releasing the floor
-    // back to adaptive DCVS at thermal >= 1 (re-enabling at thermal 0) lets the GPU sustain 500-834 MHz smoothly without throttling.
+    // once thermal status reaches Moderate (>= 2) cooks the SoC into a 629/366 MHz thermal cliff. Release max-clock KGSL
+    // at thermal >= 2 (re-enabling at thermal <= 1) and hand clock pacing over to ADPF span reporting (vka_perf.c).
     if (!V.perf_hint && g_kg_host && VKA_ENV("DM_VK_GPU_FLOOR_THERMAL", 1)) {
-        static int th_guard;
+        int th_guard = atomic_load_explicit(&g_th_guard, memory_order_relaxed);
         int th = &vka_thermal_status_cached ? vka_thermal_status_cached() : -1;
-        if (th >= 1 && !th_guard) {
+        if (th >= 2 && !th_guard) {
             th_guard = 1;
-            VLOG("GPU clock floor: thermal %d -> releasing max-clock KGSL floor to adaptive DCVS (DM_VK_GPU_FLOOR_THERMAL=0 to disable)", th);
-        } else if (th == 0 && th_guard) {
+            atomic_store_explicit(&g_th_guard, 1, memory_order_relaxed);
+            VLOG("GPU clock floor: thermal %d -> releasing max-clock KGSL floor to ADPF/DCVS (DM_VK_GPU_FLOOR_THERMAL=0 to disable)", th);
+        } else if (th >= 0 && th <= 1 && th_guard) {
             th_guard = 0;
+            atomic_store_explicit(&g_th_guard, 0, memory_order_relaxed);
             VLOG("GPU clock floor: thermal %d -> re-enabling adaptive KGSL floor", th);
         }
         if (th_guard) {
@@ -1282,6 +1286,8 @@ static int floor_auto(int top, uint64_t f) {
             g_floor_frames[0]++;
             return 0;
         }
+    } else if (atomic_load_explicit(&g_th_guard, memory_order_relaxed)) {
+        atomic_store_explicit(&g_th_guard, 0, memory_order_relaxed);
     }
     uint64_t v[30], gv[30]; int n = 0, ng = 0;   // PEANUTS: collect GPU busy alongside frame span
     for (uint64_t g = f > 3 ? f - 3 : 0; g > 0 && g + 34 > f && n < 30; g--) {

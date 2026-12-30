@@ -288,12 +288,15 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     if (!inited) { inited = 1; g_pg = (uintptr_t)getpagesize(); g_shift = __builtin_ctzl(g_pg); plat_timebase(&g_tb);
         { const char *e = getenv("DM_DIRTY_BLOCK_KB"); size_t kb = e ? strtoul(e, NULL, 0) : DIRTY_BLOCK_KB; size_t b = kb << 10;   // a power of two of at least a page, else by the page
           g_bwant = b > g_pg && !(b & (b - 1)) ? b - 1 : 0;
+#ifdef __ANDROID__
+          e = getenv("DM_DIRTY_BLOCK_AT"); g_block_at = e ? strtoull(e, NULL, 0) : 2048;   // GalaxyNX S24U: switch to 64 KiB alignment earlier to avoid splitting 6800+ 4 KiB KGSL VMAs
+          if (!g_block_at) g_bmask = g_bwant;
+          e = getenv("DM_DIRTY_FAULT_SITES"); g_fs_ms = e ? atoi(e) : 0;   // PEANUTS
+          e = getenv("DM_DIRTY_FAULT_RUN_KB"); { size_t kb = e ? strtoul(e, NULL, 0) : 64; g_frun = (kb << 10) >> g_shift; } } dm_fault_hook_register(on_fault); dm_guest_write_prep_register(prep_write); }   // GalaxyNX S24U: 64 KiB each way (128 KiB span) cuts collateral neighbor re-uploads in packed UE4 pools
+#else
           e = getenv("DM_DIRTY_BLOCK_AT"); g_block_at = e ? strtoull(e, NULL, 0) : 8192;
           if (!g_block_at) g_bmask = g_bwant;
           e = getenv("DM_DIRTY_FAULT_SITES"); g_fs_ms = e ? atoi(e) : 0;   // PEANUTS
-#ifdef __ANDROID__
-          e = getenv("DM_DIRTY_FAULT_RUN_KB"); { size_t kb = e ? strtoul(e, NULL, 0) : 128; g_frun = (kb << 10) >> g_shift; } } dm_fault_hook_register(on_fault); dm_guest_write_prep_register(prep_write); }   // PEANUTS: 128 KiB each way (256 KiB span) avoids 2 MiB collateral re-upload storms in packed texture pools
-#else
           e = getenv("DM_DIRTY_FAULT_RUN_KB"); { size_t kb = e ? strtoul(e, NULL, 0) : 1024; g_frun = (kb << 10) >> g_shift; } } dm_fault_hook_register(on_fault); dm_guest_write_prep_register(prep_write); }
 #endif
     atomic_fetch_add(&g_adds_total, 1);

@@ -1823,7 +1823,8 @@ static const uint8_t *g_xret[17]; static int g_nxret;   // exec's return points 
 static void mdx_write(void) { if (g_mdx_n || g_mdx_scan_ep == g_mdx_ep) { g_mdx_ep++; g_mdx_n = 0; } }
 static void mdx_sub(void) { if (g_mdx_sub != g_n_sub) { g_mdx_sub = g_n_sub; g_mdx_ep++; g_mdx_n = 0; } }
 static int mdx_find(uint64_t ind) { for (int i = 0; i < g_mdx_n; i++) if (g_mdx[i].ind == ind) return i; return -1; }
-static int mdx_on(void) { return vka_mesh_on(); }
+int nvn_mesh_recorded(void);   // hle_nvn.c
+static int mdx_on(void) { return vka_mesh_on() && nvn_mesh_recorded(); }
 static void mdx_copy(const uint64_t *inds, int n) {
     vka_span s;
     if (!n || g_mdx_n + n > MDX_MAX) { if (n) VRED_ONCE("indirect mesh draws: more than %d records between two writes: the rest drawn from their records", MDX_MAX); return; }

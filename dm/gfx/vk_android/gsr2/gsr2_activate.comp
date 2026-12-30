@@ -50,7 +50,8 @@ void main()
         float dv = 1e30;
         for (int k = 0; k < 4; k++) {
             ivec2 q = clamp(ib + ivec2(k & 1, k >> 1), ivec2(0), ivec2(p.renderSize) - 1);
-            vec2 pm = texelFetch(PrevMotionDepthAlphaBuffer, q, 0).xy;
+            vec2 pmRaw = texelFetch(PrevMotionDepthAlphaBuffer, q, 0).xy;
+            vec2 pm = vec2(sanf(pmRaw.x), sanf(pmRaw.y));
             dv = min(dv, length(0.5 * (motion - pm) * vec2(640.0, 360.0)));
         }
         depthclip = max(depthclip, clamp((dv - p.vlo) * p.vk, 0.0, 1.0) * p.vrej);

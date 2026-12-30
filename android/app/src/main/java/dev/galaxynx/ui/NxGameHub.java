@@ -23,7 +23,7 @@ public final class NxGameHub extends FrameLayout {
     private static final String[][] S24U_PRESETS = {
             {"OQ Sysmem", "DM_VK_OQ_SYSMEM=1"},
             {"No Occlusion", "DM_VK_NO_OCCLUSION=1"},
-            {"No Tbuf Copy", "DM_VK_TBUF_COPY=0"},
+            {"ADPF Span 100%", "DM_VK_ADPF_SPAN=100"},
             {"Без троттл-капа", "DM_THERMAL_CAP=0"},
             {"ZShare Выкл", "DM_VK_ZSHARE_MAX_MB=0"}
     };
@@ -34,6 +34,7 @@ public final class NxGameHub extends FrameLayout {
     private final Runnable onParentRefresh;
 
     private final LinearLayout sheet;
+    private final FrameLayout coverHost;
     private final LinearLayout tabStrip;
     private final ScrollView scroll;
     private final LinearLayout bodyHost;
@@ -67,27 +68,11 @@ public final class NxGameHub extends FrameLayout {
         blp.rightMargin = NxTheme.dp(c, 10);
         header.addView(backBtn, blp);
 
-        if (game.cover != null) {
-            ImageView iv = new ImageView(c);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setImageBitmap(game.cover);
-            iv.setClipToOutline(true);
-            iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override public void getOutline(View v, android.graphics.Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), NxTheme.dpf(c, 10));
-                }
-            });
-            iv.setOnClickListener(v -> host.pickGameCover(game, this::refresh));
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
-            ilp.rightMargin = NxTheme.dp(c, 10);
-            header.addView(iv, ilp);
-        } else {
-            FrameLayout coverBtn = NxComponents.iconCircle(c, NxIcons.Glyph.GRID, NxTheme.ACCENT, "Выбрать обложку",
-                    v -> host.pickGameCover(game, this::refresh));
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
-            ilp.rightMargin = NxTheme.dp(c, 10);
-            header.addView(coverBtn, ilp);
-        }
+        coverHost = new FrameLayout(c);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(NxTheme.dp(c, 40), NxTheme.dp(c, 40));
+        ilp.rightMargin = NxTheme.dp(c, 10);
+        header.addView(coverHost, ilp);
+        bindHeaderCover();
 
         LinearLayout titleCol = new LinearLayout(c);
         titleCol.setOrientation(LinearLayout.VERTICAL);
@@ -148,7 +133,35 @@ public final class NxGameHub extends FrameLayout {
         render(true);
     }
 
+    private void bindHeaderCover() {
+        Context c = getContext();
+        coverHost.removeAllViews();
+        Runnable onCoverPicked = () -> {
+            bindHeaderCover();
+            refresh();
+            if (onParentRefresh != null) onParentRefresh.run();
+        };
+        if (game.cover != null) {
+            ImageView iv = new ImageView(c);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setImageBitmap(game.cover);
+            iv.setClipToOutline(true);
+            iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), NxTheme.dpf(c, 10));
+                }
+            });
+            iv.setOnClickListener(v -> host.pickGameCover(game, onCoverPicked));
+            coverHost.addView(iv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            FrameLayout coverBtn = NxComponents.iconCircle(c, NxIcons.Glyph.GRID, NxTheme.ACCENT, "Выбрать обложку",
+                    v -> host.pickGameCover(game, onCoverPicked));
+            coverHost.addView(coverBtn, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+    }
+
     public void refresh() {
+        bindHeaderCover();
         cfg = host.loadGameConfig(game);
         render(false);
     }
