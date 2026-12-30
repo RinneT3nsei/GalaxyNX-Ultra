@@ -75,7 +75,7 @@ void main()
         else if (params.hcr == 2.0 && motramp > 0.0) HistoryColor = mix(HistoryColor, HCR(PrevUV), motramp);    // only along the motion ramp (still / slow: bilinear)
     }
     if (any(isnan(HistoryColor)) || any(isinf(HistoryColor))) { histBad = true; HistoryColor = vec3(0.0); }
-    float Wfactor = histBad ? 0.0 : max(clamp(abs(History.w), 0.0, 1.0), alphamask);
+    float Wfactor = (histBad || params.reset != 0.0) ? 0.0 : max(clamp(abs(History.w), 0.0, 1.0), alphamask);
     vec4 Upsampledcw = vec4(0.0);
     float kernelfactor = clamp(Wfactor + params.reset, 0.0, 1.0);
     float biasmax = Biasmax_viewportXScale - Biasmax_viewportXScale * kernelfactor;

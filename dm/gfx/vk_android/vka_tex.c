@@ -1474,9 +1474,10 @@ static uint64_t g_same_retires;
 static uint8_t same_retire_limit(const vka_img *im) {
     if (!im || !VKA_ENV("DM_VK_REUP_SAME_RETIRE", 1)) return 0;
     int lin = im->is_video || (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) != 0;
-    // GalaxyNX S24U: NEVER retire NVN_TEXTURE_TARGET_BUFFER (skinning/bone/morph/light buffers can stay idle for frames then animate) or linear/UI/video/sparse/GPU textures.
-    if (lin || im->vpool || im->gpu_owned || im->d.target == NVN_TEXTURE_TARGET_BUFFER) return 0;
-    return 16;   // static non-empty tiled/BC textures after 16 distinct frames of identical neighbor-fault checks
+    // GalaxyNX S24U: NEVER retire linear/UI/video/sparse/GPU-owned textures.
+    // Static non-empty tiled/BC and NVN_TEXTURE_TARGET_BUFFER textures (UE4 Switch 2 binds 10k+ static Nx1 buffer textures that never change via CPU; GPU-written dynamic buffers still update via g_gw/tbuf_gw_gpu_copy which checks from_mem, not track) retire after 12 distinct identical neighbor-fault frames.
+    if (lin || im->vpool || im->gpu_owned) return 0;
+    return 12;
 }
 static int same_streak_step(vka_img *im, uint8_t ret_at) {
     uint8_t f8 = (uint8_t)vka_frame();

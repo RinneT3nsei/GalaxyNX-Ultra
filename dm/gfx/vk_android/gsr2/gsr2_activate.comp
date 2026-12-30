@@ -16,7 +16,7 @@ layout(set = 0, binding = 2) uniform highp sampler2D YCoCgColor;
 layout(set = 0, binding = 3) uniform highp sampler2D PrevMotionDepthAlphaBuffer;
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D MotionDepthClipAlphaBuffer;
 layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D LumaHistory;
-layout(push_constant) uniform P { vec2 renderSize; vec2 renderSizeRcp; vec2 mvs; float kfov; float reset; ivec2 cbase; float vrej; float vlo; float vk; int mvFullRes; } p;
+layout(push_constant) uniform P { vec2 renderSize; vec2 renderSizeRcp; vec2 mvs; float kfov; float reset; ivec2 cbase; float vrej; float vlo; float vk; int mvFullRes; ivec2 mvSize; ivec2 mvBase; ivec2 dbase; } p;
 float sanf(float x) { return (isnan(x) || isinf(x)) ? 0.0 : x; }
 float PD(ivec2 q) { return clamp(sanf(texelFetch(PrevMotionDepthAlphaBuffer, clamp(q, ivec2(0), ivec2(p.renderSize) - 1), 0).z), 0.0, 1.0); }
 void main()
