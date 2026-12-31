@@ -248,12 +248,13 @@ static int oq_on(void) {
     OQ.hreset = (PFN_vkResetQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkResetQueryPool"); OQ.get = (PFN_vkGetQueryPoolResults)vk.vkGetDeviceProcAddr(V.dev, "vkGetQueryPoolResults");
     PFN_vkCreateQueryPool create = (PFN_vkCreateQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCreateQueryPool");
     if (!f12.hostQueryReset || !OQ.hreset) { VRED("occlusion queries: the device has no host query reset: every samples-passed report writes 1"); return 0; }
-    OQ.precise = f2.features.occlusionQueryPrecise != 0;
+    int prec_def = (V.driver_id == VK_DRIVER_ID_MESA_TURNIP) ? 0 : 1;
+    OQ.precise = f2.features.occlusionQueryPrecise != 0 && VKA_ENV("DM_VK_OQ_PRECISE", prec_def) != 0;
     VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_OCCLUSION, .queryCount = OQ_N};
     VkResult r = create && vk.vkCmdBeginQuery && vk.vkCmdEndQuery && OQ.get ? create(V.dev, &ci, NULL, &OQ.pool) : VK_ERROR_FEATURE_NOT_PRESENT;   // PEANUTS: (#263)
     if (r) { OQ.pool = VK_NULL_HANDLE; VRED("occlusion queries: no query pool (%d): every samples-passed report writes 1", r); return 0; }
     OQ.hreset(V.dev, OQ.pool, 0, OQ_N); atomic_store(&g_oq_ready, OQ_N);
-    VLOG("occlusion queries: counted on the GPU (%s; a ring of %d; DM_VK_OCCLUSION=0: the constant 1)", OQ.precise ? "precise counts" : "not precise: a nonzero count for any sample", OQ_N);
+    VLOG("occlusion queries: counted on the GPU (%s; a ring of %d; DM_VK_OCCLUSION=0: the constant 1, DM_VK_OQ_PRECISE)", OQ.precise ? "precise counts" : "boolean: nonzero for any sample", OQ_N);
     { int m = VKA_ENV("DM_VK_OQ_SYSMEM", 0);   // PEANUTS: (vka_oqsys.h)
       if (m) VLOG("occlusion queries: DM_VK_OQ_SYSMEM=%d: %s", m, !V.fb_loop ? "no effect (no attachment feedback loop dynamic state on this device)"
                   : (m == 2 || V.driver_id == VK_DRIVER_ID_MESA_TURNIP) ? "a pass where a query begins is announced as a feedback loop (a tiler renders it in system memory, Turnip without its autotuner)"
@@ -657,7 +658,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     // N's GPU work (Breath of the Wild) leaves it idle that long every frame; the GPU then also ran under the clock governor's step-up (81 % busy at 550-615 MHz). Breath of
     // the Wild's field on the Thor (Turnip): 47.2 -> 52.5 fps, head 3.4 -> 1.9 ms, GPU clock 615 -> 680 MHz; 64 for the in-pass split was worse (39 fps), 100 and 250 a
     // little worse than 150 (2026-11-21)
-    g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 400);   // live: from the next submission (S24U: 400 cuts part submits ~3x vs 150)
+    g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 800);   // live: from the next submission (S24U: 800 cuts part submits and GMEM splits)
     g_nx = 0; g_chunk_d0 = g_stat_draws;
     g_t_begin += now_ns() - tb0;
 }
@@ -729,7 +730,7 @@ static void chunk(void) {
 }
 // PEANUTS: DM_VK_CHUNK_PASS's default, on its own line to change after a wider comparison: 150 since 2026-11-21 (was 600), measured only on Breath of the Wild with
 // Turnip (see DM_VK_CHUNK above). Each in-pass split ends the pass and opens it again with loadOp LOAD, a store and a load of its targets on a tiler, in every game
-#define VKA_CHUNK_PASS_DEFAULT 400   // PEANUTS: DM_VK_CHUNK_PASS default (S24U: 400 cuts in-pass splits vs 150; mrt >= 3 still uses 600)
+#define VKA_CHUNK_PASS_DEFAULT 800   // PEANUTS: DM_VK_CHUNK_PASS default (S24U: 800 cuts in-pass splits; mrt >= 3 uses 1200)
 // DM_VK_CHUNK_PASS=n (live; default VKA_CHUNK_PASS_DEFAULT, 0 = off): a pass that has had n draws in the part in progress is also ended there and the part submitted; the next draw opens it again over the
 // same targets (loadOp LOAD, after the pass end's barrier), so its contents and the draws' order are kept. A pass of 1,700 draws whose GPU work (14-18 ms) only began after
 // all of it was recorded then starts on the GPU while the rest is recorded. Donkey Kong Bananza's level (Adreno 840, DM_VK_GPUPROF): the extra splits cost no measurable GPU
@@ -751,7 +752,7 @@ static inline void chunk_check(void) {
     // splitting a 4-MRT UE4 G-Buffer pass every 150 draws burns hundreds of MB/frame of LPDDR5X bandwidth and 18+ queue submits/frame on Adreno 750.
     int mrt = 0;
     if (S.has_rt) for (int ci = 0; ci < S.rt.n && ci < 8; ci++) if (S.rt.color[ci]) mrt++;
-    int eff_cp = (cp > 0 && mrt >= 3 && cp < 600) ? 600 : cp;
+    int eff_cp = (cp > 0 && mrt >= 3 && cp < 1200) ? 1200 : cp;
     if (eff_cp > 0 && in >= (uint64_t)eff_cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
         if ((uint64_t)w * h >= (16ull << 20)) return;   // a 6400x6400 ink map costs ~400 MB to store and load on a tiler: never split it mid-pass for chunking

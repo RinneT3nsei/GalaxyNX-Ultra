@@ -205,6 +205,20 @@ int vka_tbuf_pending(int id, uint8_t dim) {
     pthread_mutex_unlock(&g_mu);
     return p;
 }
+static _Thread_local int t_tb_batch, t_tb_copied;
+static void tb_post_barrier(VkCommandBuffer cb) {
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                          .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                          .dstAccessMask = VK_ACCESS_SHADER_READ_BIT};
+    vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                            0, 1, &mb, 0, NULL, 0, NULL);
+}
+void vka_tbuf_batch_begin(void) { t_tb_batch = 1; t_tb_copied = 0; }
+void vka_tbuf_batch_end(VkCommandBuffer cb) {
+    if (t_tb_copied && cb) tb_post_barrier(cb);
+    t_tb_batch = 0; t_tb_copied = 0;
+}
 void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
     tb_t t; int is2d;
     if (!cb || !tb_of(id, &t)) return;
@@ -221,8 +235,8 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
             VRED("buffer texture ID %d at %#llx: offset %#llx in its segment is not a multiple of its texel size (%u): not copied into its image", id, (unsigned long long)t.addr, (unsigned long long)off, t.f.bpb);
         return;
     }
-    // Scoped barrier: wait only for prior shader/transfer/host writes into the guest buffer before Transfer reads it (avoids full ALL_COMMANDS tile flushes on Adreno)
-    {
+    // Scoped barrier: wait only for prior shader/transfer/host writes into the guest buffer before Transfer reads it (once per batch when batched)
+    if (!t_tb_batch || !t_tb_copied) {
         VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER,
                               .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_WRITE_BIT,
                               .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT};
@@ -243,15 +257,8 @@ void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb) {
         if (rem) rg[nr++] = (VkBufferImageCopy){off + (VkDeviceSize)full * ROW * t.f.bpb, rem, 1, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, (int32_t)full, 0}, {rem, 1, 1}};
     } else rg[nr++] = (VkBufferImageCopy){off, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {x->w, 1, 1}};
     vk.vkCmdCopyBufferToImage(cb, buf, x->img, VK_IMAGE_LAYOUT_GENERAL, nr, rg);
-    // Scoped barrier: make the Transfer write visible to all graphics and compute shader reads
-    {
-        VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER,
-                              .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-                              .dstAccessMask = VK_ACCESS_SHADER_READ_BIT};
-        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                0, 1, &mb, 0, NULL, 0, NULL);
-    }
+    if (t_tb_batch) t_tb_copied = 1;
+    else tb_post_barrier(cb);
     x->copied_frame = fr; x->dirty = 0; x->last = fr;
     static int noted; if (!noted++) VLOG("buffer textures: read as %s images, copied from guest memory on the GPU at their first use in a frame and after GPU writes (first: texture ID %d, %u elements, VkFormat %d)",
                                          is2d ? "2D (16384-texel rows)" : "1D", id, t.elems, t.f.vk);

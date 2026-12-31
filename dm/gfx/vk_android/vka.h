@@ -386,7 +386,7 @@ typedef struct vka_img {
     uint32_t smap_n;   // PEANUTS: its entries in the serial map (vka_smap.h vksm_del_im), under g_tmu
     uint64_t *sb_ph; uint32_t sb_np; uint8_t sb_ok;   // PEANUTS: DM_VK_REUP_SAME (vka_tex.c same_skip): a hash per 4 KiB page of its storage as the image holds it (0 = not known), sb_np pages; sb_ok: the hashes stand
     uint32_t dg_n, dg_same; uint64_t dg_bytes, dg_hash;   // PEANUTS: DM_VK_REUP_LOG (vka_tex.c reup_note): re-uploads since the last line, those whose bytes matched the previous one, bytes, that hash
-    uint64_t gw_prep_gen; int trk_idx; uint8_t evicting, same_streak, same_streak_f; uint8_t gw_dirty : 1, row_img_used : 1;  // GalaxyNX S24U: g_gw dedup, O(1) g_trk index, batch-evict, lazy g_gw dirty, row-image usage & per-frame false-sharing streak (fits 864B tail padding)
+    uint64_t gw_prep_gen; int trk_idx; uint8_t evicting, same_streak, same_streak_f; uint8_t gw_dirty : 1, row_img_used : 1, poll_same : 1, bc_ov : 1;  // GalaxyNX S24U: g_gw dedup, O(1) g_trk index, batch-evict, lazy g_gw dirty, row-image, poll_same, bc_ov & streak (fits 864B tail padding)
 } vka_img;
 // The image family and texel buffer switches (DM_VK_IMG_FAMILY, DM_VK_TBUF_STATIC) leave these as they were: the sizes and the offset below are
 // the ones before them on 64-bit Android (arm64-v8a). A change of either struct for another reason updates the numbers (PEANUTS: 864 with wr_last, wr_run, re-upload and S24U tracking fields)
@@ -549,6 +549,8 @@ int vka_tex_id_is_buffer(int id);                   // texture ID id was registe
 // ---------- Buffer textures (vka_tbuf.c) ----------
 VkBufferView vka_tbuf_view(int id, int storage);     // a texel buffer view over buffer texture id's guest memory; VK_NULL_HANDLE = none (logged)
 int vka_tbuf_pending(int id, uint8_t dim);           // buffer texture id read as an image of shape dim needs its copy refreshed (outside a render pass: vka_tbuf_refresh)
+void vka_tbuf_batch_begin(void);
+void vka_tbuf_batch_end(VkCommandBuffer cb);
 void vka_tbuf_refresh(int id, uint8_t dim, VkCommandBuffer cb);   // copies buffer texture id's guest memory into its image (outside a render pass)
 VkImageView vka_tbuf_image_view(int id, uint8_t dim, VkFormat *actual);   // PEANUTS: on success, optionally returns the copied image's actual view format
 VkFormat vka_tbuf_class_twin(VkFormat v, int cls);   // GalaxyNX S24U: compatible numeric-class twin format for GPU-copied buffer-texture images

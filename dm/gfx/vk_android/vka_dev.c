@@ -1239,7 +1239,8 @@ int64_t vka_floor_period_ns(void) {
     double ms = VKA_ENVF("DM_VK_GPU_FLOOR_PERIOD", 0.0);
     if (ms >= 4 && ms <= 200) return (int64_t)(ms * 1e6);
     int64_t m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed), v = 16666667;
-    return vka_cap_period_clamp(m >= 4000000 && m < v ? m : v);   // PEANUTS: (vka_cap_period_clamp)
+    int64_t base = (m >= 4000000 && m <= 35000000 && VKA_ENV("DM_VK_GPU_FLOOR_30_AUTO", 1)) ? m : (m >= 4000000 && m < v ? m : v);
+    return vka_cap_period_clamp(base);   // PEANUTS: (vka_cap_period_clamp + 30 fps Game owned auto target)
 }
 void vka_floor_span(uint64_t frame, uint64_t ns) {           // the completion thread: a submission of frame ended ns after the frame began
     unsigned k = frame % FSPAN;

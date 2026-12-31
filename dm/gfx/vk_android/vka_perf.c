@@ -143,7 +143,8 @@ void vka_perf_frame(double period_s) {
         static int64_t cand; static int run;
         extern _Atomic int64_t vka_period_min_ns; int64_t p = (int64_t)(period_s * 1e9), m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed);
         if (cand && p >= cand - cand / 50 && p <= cand + cand / 50) run++; else { cand = p; run = 1; }
-        if (run >= 60 && (!m || cand < m)) atomic_store_explicit(&vka_period_min_ns, cand, memory_order_relaxed);
+        int need = cand >= 30000000 ? 180 : 60;
+        if (run >= need && (!m || cand < m)) atomic_store_explicit(&vka_period_min_ns, cand, memory_order_relaxed);
     }
     if (!avail()) return;
     vka_perf_thread(0);
