@@ -2355,7 +2355,11 @@ static void pp_prepare(void) {
     g_pp_total = (uint32_t)(g_npairs - g_pp_base_pairs) + (uint32_t)(g_nlearn - g_pp_base_learn);
     if (!g_pp_total) return;
     pg_open();
+#ifdef _SC_NPROCESSORS_CONF
     int def_nt = (sysconf(_SC_NPROCESSORS_CONF) >= 8 && mem_avail_mb() >= 3072) ? 6 : 4;
+#else
+    int def_nt = 4;
+#endif
     int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", def_nt); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;
     uint64_t t0 = now_ns(), last = t0;
     VLOG("preparing shaders: the shader parts of %u programs (%u of the profile, %u set by the game in earlier runs) on %d threads, before the game starts", g_pp_total,
