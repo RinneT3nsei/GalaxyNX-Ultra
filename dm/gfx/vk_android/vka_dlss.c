@@ -44,10 +44,10 @@ static const g_tune G_TUNES[] = {
     {"r3", 0.03f, 0.02f, 1.25f, 0.03f, 0,    0,    -1, 0, 0,     0, 20, 0,    0,     0,     0},   // dev A/B only
     {"up", 0.05f, 0.05f, 1.0f,  0.05f, 0,    0,    -1, 0, 0,     0, 20, 0,    0,     0,     0},
     {"c0", 0.05f, 0.15f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 0.5f,  2, 12, 0,    0,     0,     1},   // the clarity steps, DM_VK_GSR2_CLARITY 0..4
-    {"c1", 0.05f, 0.20f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 0.75f, 1, 8,  0.25f, 0.5f, 1,     1},
-    {"m2", 0.05f, 0.30f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     1, 4,  0.5f, 0.5f,  1,     1},   // c2, the default
-    {"c3", 0.05f, 0.50f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     1, 2,  0.9f, 0.5f,  1,     1},
-    {"c4", 0.05f, 0.50f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     1, 2,  1.0f, 0.75f, 0.75f, 1},
+    {"c1", 0.05f, 0.20f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 0.75f, 2, 8,  0.25f, 0.5f, 1,     1},
+    {"m2", 0.05f, 0.30f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     2, 4,  0.5f, 0.5f,  1,     1},   // c2, the default
+    {"c3", 0.05f, 0.50f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     2, 2,  0.9f, 0.5f,  1,     1},
+    {"c4", 0.05f, 0.50f, 1.25f, 0.03f, 2.0f, 8.0f, -1, 0, 1,     2, 2,  1.0f, 0.75f, 0.75f, 1},
 };
 enum { G_NT = sizeof G_TUNES / sizeof G_TUNES[0], G_CLARITY0 = 3 };
 static float ovr(float v, float o) { return isnan(o) ? v : o; }
@@ -199,7 +199,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     if (mode < 2 || mode > 3 || !dl_ready()) return 0;
     if (d->f.kind) { VRED_ONCE("DLSS stand-in: an integer or depth output (VkFormat %d): the bilinear path instead", d->f.vk); return 0; }
     VkImageView dview = VK_NULL_HANDLE;
-    if (VKA_ENV("DM_VK_DLSS_DIRECT", 1) && dx == 0 && dy == 0 && dl == 0 && d->layers == 1 && d->samples == 1
+    if (VKA_ENV("DM_VK_DLSS_DIRECT", 0) && dx == 0 && dy == 0 && dl == 0 && d->layers == 1 && d->samples == 1
         && ow == (int)d->w && oh == (int)d->h && (d->usage & VK_IMAGE_USAGE_STORAGE_BIT)
         && d->f.vk == VK_FORMAT_R16G16B16A16_SFLOAT) {
         dview = vka_view(d, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, NULL);
@@ -220,8 +220,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         if (!dv || !mv) { VRED_ONCE("DLSS stand-in: GSR2 without a sampled depth (%s) or motion (%s) image: FSR 1 instead", dv ? "ok" : "none", mv ? "ok" : "none"); mode = 2; }
         else {
             if (o->base[DLSS_DEPTH][0] || o->base[DLSS_DEPTH][1] || o->base[DLSS_MOTION][0] || o->base[DLSS_MOTION][1]) VRED_ONCE("DLSS stand-in: depth / motion rectangles away from the origin: read from the origin");
-            // GalaxyNX S24U: 3-slot LRU dynamic-res render cache avoids vkAllocateMemory/vkFreeMemory churn across 960x540 / 800x450 / 640x360 switches.
-            // Keep D.h[D.hc] untouched across DRS output-size switches (gsr2_upscale.comp HCR samples PrevHistoryOutput at textureSize) so temporal detail survives DRS oscillation.
+            // GalaxyNX S24U: 3-slot LRU dynamic-res render cache avoids vkAllocateMemory/vkFreeMemory churn across 960x540 / 800x450 / 640x360 switches while resetting history on output DRS size change.
             int ridx = -1;
             for (int i = 0; i < GSR_RSLOTS; i++) if (D.rs[i].ycc.img && D.rs[i].w == (uint32_t)iw && D.rs[i].h == (uint32_t)ih) { ridx = i; break; }
             if (ridx < 0) {
@@ -245,7 +244,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             if (!prev_h_ok && !wimg_get(cb, &D.h[D.hc], ow, oh)) return 0;
             int size_chg = (D.liw != (uint32_t)iw || D.lih != (uint32_t)ih || D.low != (uint32_t)ow || D.loh != (uint32_t)oh);
             float act_rst = (o->reset || !prev_h_ok || rs_new || D.liw != (uint32_t)iw || D.lih != (uint32_t)ih) ? 1.0f : 0.0f;
-            float hist_rst = (o->reset || !prev_h_ok) ? 1.0f : 0.0f;
+            float hist_rst = (o->reset || !prev_h_ok || D.low != (uint32_t)ow || D.loh != (uint32_t)oh) ? 1.0f : 0.0f;
             rs->w = (uint32_t)iw; rs->h = (uint32_t)ih;
             D.liw = (uint32_t)iw; D.lih = (uint32_t)ih; D.low = (uint32_t)ow; D.loh = (uint32_t)oh;
             if (D.t.img) wimg_retire(&D.t);
@@ -276,12 +275,11 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             T.boxmotw = ovr(T.boxmotw, (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "boxmotw", NAN)); T.bsmov = ovr(T.bsmov, (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "bsmov", NAN));
             float sg = (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "mv", 1), kfov = (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "kfov", 1), minlerp = (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "minlerp", 0.3f), hmin = (float)VKA_ENV_OPT("DM_VK_GSR2_OVR", "hmin", 0.1f);
             float hsmov = T.hsmov < 0 ? T.hscale : T.hsmov;
-            float rcas_eff = sharp * 2.5f > 1.0f ? 1.0f : sharp * 2.5f;
             float sig[20] = {sg, jsx, jsy, kfov, minlerp, hmin, (float)ti, sharp, 0, (float)cl, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, T.boxmotw, T.bsmov, (float)mv_render, 0, 0};
             if (memcmp(sig, D.lsig, sizeof sig) || D.lmode != 3) { memcpy(D.lsig, sig, sizeof sig);
-                VLOG("DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f (eff %.0f), "
+                VLOG("DLSS stand-in: GSR2 3-pass, tune %s (clarity %d; motw %.2f boxmotw %.2f bsmov %.2f hscale %.2f boxtol %.2f ramp %.0f..%.0f hcr %.0f sfcap %.0f vrej %.2f/%.2f/%.2f mvnear %.0f), RCAS %.0f, "
                      "signs: motion %+.0f, jitter x %+.0f y %+.0f; Kfov %.2f, min lerp %.2f, hmin %.2f, mv norm %s",
-                     T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, rcas_eff * 100, sg, jsx, jsy, kfov, minlerp, hmin, mv_render ? "render" : "motion"); }
+                     T.name, cl, T.motw, T.boxmotw, T.bsmov, T.hscale, T.boxtol3, T.mlo, T.mhi, T.hcr, T.sfcap, T.vrej, T.vlo, T.vk, T.mvnear, sharp * 100, sg, jsx, jsy, kfov, minlerp, hmin, mv_render ? "render" : "motion"); }
             float mvn_w = (float)(mv_render ? iw : mv_w), mvn_h = (float)(mv_render ? ih : mv_h);
             float mvs[2] = {(o->mv[0] ? o->mv[0] : 1.0f) / mvn_w * sg, (o->mv[1] ? o->mv[1] : 1.0f) / mvn_h * sg};
             struct { float rs[2], rr[2], mvs[2], kfov, reset; int32_t cbase[2]; float vrej, vlo, vk; int32_t mv_full; int32_t mv_size[2], mv_base[2], dbase[2]; float pad[12]; } pc3 = {
@@ -320,8 +318,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
         how = "FSR 1 EASU + RCAS";
     }
     {   // RCAS on the scene colour (tonemapped), the tonemap undone, sRGB-encoded for an sRGB output
-        float rcas_sharp = (mode == 3) ? (sharp * 2.5f > 1.0f ? 1.0f : sharp * 2.5f) : sharp;
-        struct { uint32_t con0[4]; int32_t size[2], itm, enc; int32_t pad[24]; } pr = {{fbits(rcas_sharp), 0, 0, 0}, {ow, oh}, 1, enc, {0}};
+        struct { uint32_t con0[4]; int32_t size[2], itm, enc; int32_t pad[24]; } pr = {{fbits(sharp), 0, 0, 0}, {ow, oh}, 1, enc, {0}};
         VkImageView in[4] = {D.e.view}; VkSampler sm[4] = {D.ns};
         if (dview) {
             dpass(cb, P_RCAS, in, sm, dview, VK_NULL_HANDLE, &pr, ow, oh, 2);

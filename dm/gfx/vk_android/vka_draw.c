@@ -908,7 +908,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
     }
     if (!R.classic) vk.vkCmdBeginRendering(g_cb, &ri);
     R.on = 1; vka_n_rp++; if (g_dyn_filter == 2) vka_dyn_invalidate();   // DM_VK_DYN_FILTER=2: the dynamic state set again at each pass (bisect)
-    else if (VKA_ENV("DM_VK_DS_PASS", V.driver_id != VK_DRIVER_ID_MESA_TURNIP)) ds_forget();   // PEANUTS(upstream-candidate): the depth / stencil state set again in each pass (0 on Turnip, 1 on Qualcomm)
+    else if (VKA_ENV("DM_VK_DS_PASS", 1)) ds_forget();   // PEANUTS(upstream-candidate): the depth / stencil state set again in each pass (1 by default)
     g_zdir = 0;
     if (dp) { g_zs.npb++; if (dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) g_zs.nlc++; for (int k = 0; k < nlate; k++) if (late[k]->asp & VK_IMAGE_ASPECT_DEPTH_BIT) g_zs.ncl++; }
     // PEANUTS: a depth or stencil clear at the pass's begin is a write of that aspect (vka_dfeed_split)

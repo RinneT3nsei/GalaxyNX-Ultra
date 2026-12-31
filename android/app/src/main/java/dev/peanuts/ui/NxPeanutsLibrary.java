@@ -334,7 +334,8 @@ public final class NxPeanutsLibrary {
             String basePath = t.base != null && t.base.file != null ? t.base.file.getPath() : "";
             String launchPath = t.launch != null ? t.launch.getPath() : basePath;
             String packPath = t.packDir != null ? t.packDir.getPath() : "";
-            String ver = t.versionText();
+            String mappedVer = t.supportedBuilds.get(t.version());
+            String ver = (mappedVer != null && !mappedVer.isEmpty()) ? mappedVer : t.versionText();
             boolean ready = t.status == LibraryScanner.Status.READY;
             boolean supported = t.status != LibraryScanner.Status.NO_PROFILE;
             boolean needsImport = t.base != null && t.base.needsImport();
