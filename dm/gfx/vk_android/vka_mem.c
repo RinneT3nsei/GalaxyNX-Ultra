@@ -1003,7 +1003,9 @@ static lcache *lc_thread_get(void) {
 // lookups run ~10 times a draw (profile p2: the lookup 8 % of the replay thread, the resolver in it). The first thread that records a submission (vka_mem_rec_thread) owns it
 // for the life of the process; any other thread keeps its own TLS cache, so the global one is only ever touched by its owner (DM_VK_LC_GLOBAL=0: TLS for every thread)
 static lcache g_rlc; static _Atomic(void *) g_rlc_tp;
+static int g_gar_on = 1;
 void vka_mem_rec_thread(void) {
+    g_gar_on = VKA_ENV("DM_VK_GAR_MEMO", 1) != 0;
     void *tp = __builtin_thread_pointer(), *none = NULL;
     if (!atomic_load_explicit(&g_rlc_tp, memory_order_relaxed) && VKA_ENV("DM_VK_LC_GLOBAL", 1)) atomic_compare_exchange_strong(&g_rlc_tp, &none, tp);
 }
@@ -1070,13 +1072,15 @@ uint64_t nvn_sparse_run(uint64_t addr, uint64_t len, uint64_t *physical);
 // ~67,000 buffer ranges a frame, 82 % of them the range the draw before bound). A translation depends only on the segment map and the virtual pools' maps, so a slot keyed
 // by address, length and both generations answers a repeat without the segment and chunk lookups. The generations are read before translating: a change during it leaves
 // a stale key. Only the thread that owns the global lookup cache (vka_mem_rec_thread) reads or writes the slots
+enum { GAR_N = 512 };   // 28 KB: fits in Cortex-X4 L1d (was 4096 = 224 KB)
+_Static_assert(GAR_N == (1u << (64 - 55)), "gar shift");
 typedef struct { uint64_t addr, len, sg, vp, run; VkBuffer buf; VkDeviceSize off; } gar_ent;
-static gar_ent g_gar[4096];
+static gar_ent g_gar[GAR_N];
 static uint64_t gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off);
 uint64_t vka_gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
-    if (!len || __builtin_thread_pointer() != atomic_load_explicit(&g_rlc_tp, memory_order_relaxed) || !VKA_ENV("DM_VK_GAR_MEMO", 1)) return gpu_addr_run(addr, len, buf, off);
+    if (!len || !g_gar_on || __builtin_thread_pointer() != atomic_load_explicit(&g_rlc_tp, memory_order_relaxed)) return gpu_addr_run(addr, len, buf, off);
     uint64_t sg = atomic_load_explicit(&g_sg_gen, memory_order_acquire), vp = nvn_sparse_gen();
-    gar_ent *e = &g_gar[(addr ^ (len << 32 | len >> 32)) * 0x9E3779B97F4A7C15ull >> 52];   // (52: the top 12 bits, 4,096 slots)
+    gar_ent *e = &g_gar[(addr ^ (len << 32 | len >> 32)) * 0x9E3779B97F4A7C15ull >> 55];
     if (e->addr == addr && e->len == len && e->sg == sg && e->vp == vp) { *buf = e->buf; *off = e->off; return e->run; }
     uint64_t run = gpu_addr_run(addr, len, buf, off);
     if (run) *e = (gar_ent){addr, len, sg, vp, run, *buf, *off};

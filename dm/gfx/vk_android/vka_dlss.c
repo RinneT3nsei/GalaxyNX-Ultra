@@ -143,8 +143,8 @@ static int wimg_get(VkCommandBuffer cb, wimg *w, uint32_t width, uint32_t height
     w->w = width; w->h = height; return 2;
 }
 // One compute pass: inputs in[0..3] (sampled, GENERAL; missing ones repeat in[0]) with samplers sm, outputs out[0..1] (storage; a missing second repeats the first)
-// to_transfer: 0 = scoped compute->compute barrier (next pass is compute), 1 = scoped compute->transfer barrier (next op is vkCmdBlitImage)
-static void dpass(VkCommandBuffer cb, int pipe, const VkImageView in[4], const VkSampler sm[4], VkImageView o0, VkImageView o1, const void *pc, uint32_t w, uint32_t h, int to_transfer) {
+// dst_kind: 0 = scoped compute->compute barrier, 1 = scoped compute->transfer barrier, 2 = scoped compute->all commands barrier
+static void dpass(VkCommandBuffer cb, int pipe, const VkImageView in[4], const VkSampler sm[4], VkImageView o0, VkImageView o1, const void *pc, uint32_t w, uint32_t h, int dst_kind) {
     VkDescriptorImageInfo ii[6]; VkWriteDescriptorSet wr[6];
     for (int i = 0; i < 6; i++) {
         ii[i] = i < 4 ? (VkDescriptorImageInfo){sm[i] ? sm[i] : D.ns, in[i] ? in[i] : in[0], VK_IMAGE_LAYOUT_GENERAL} : (VkDescriptorImageInfo){VK_NULL_HANDLE, i == 4 || !o1 ? o0 : o1, VK_IMAGE_LAYOUT_GENERAL};
@@ -155,10 +155,14 @@ static void dpass(VkCommandBuffer cb, int pipe, const VkImageView in[4], const V
     vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, D.lay, 0, 6, wr);
     vk.vkCmdPushConstants(cb, D.lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, 128, pc);
     vk.vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
-    vka_dyn_invalidate();   // PEANUTS(upstream-candidate): recorded between the game's dispatches (vka_exec.c dlss_eval): the next dispatch pushes again (vka_draw.c push_same), as after nf_pass
-    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
-                          .dstAccessMask = to_transfer ? VK_ACCESS_TRANSFER_READ_BIT : (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT)};
-    vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, to_transfer ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    VkPipelineStageFlags dst_stage = dst_kind == 2 ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT
+                                   : dst_kind == 1 ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                                                   : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    VkAccessFlags dst_acc = dst_kind == 2 ? (VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT)
+                          : dst_kind == 1 ? VK_ACCESS_TRANSFER_READ_BIT
+                                          : (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = dst_acc};
+    vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
 }
 static uint32_t fbits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 // A sampled view of im in fmt (the texture's view format: an sRGB texture's view decodes, see vka_dlss_run), else in the image's own view format
@@ -183,9 +187,10 @@ int vka_dlss_scale(VkCommandBuffer cb, VkImageView in, int sx, int sy, int iw, i
     struct { float base[2], scale[2], rcp[2]; int32_t size[2], enc; int32_t pad[23]; } pc = {{(float)sx, (float)sy}, {(float)iw / ow, (float)ih / oh}, {1.0f / tw, 1.0f / th}, {ow, oh}, enc, {0}};
     _Static_assert(sizeof pc == 128, "push constants");
     { VkImageView v[4] = {in}; VkSampler sm[4] = {D.ls}; dpass(cb, P_COPY, v, sm, D.r.view, VK_NULL_HANDLE, &pc, ow, oh, 1); }
+    vka_dyn_invalidate();
     VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + ow, dy + oh, 1}}};
     vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
-    vka_barrier(cb);
+    vka_barrier_stages(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
     return 1;
 }
 int vka_dlss_ready(void) { return dl_ready(); }
@@ -193,7 +198,13 @@ int vka_dlss_ready(void) { return dl_ready(); }
 int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint32_t sl, VkFormat sfmt, int sx, int sy, int iw, int ih, vka_img *d, uint32_t dl, int enc, int dx, int dy, int ow, int oh) {
     if (mode < 2 || mode > 3 || !dl_ready()) return 0;
     if (d->f.kind) { VRED_ONCE("DLSS stand-in: an integer or depth output (VkFormat %d): the bilinear path instead", d->f.vk); return 0; }
-    if (!blit_dst_ok(d)) return 0;
+    VkImageView dview = VK_NULL_HANDLE;
+    if (VKA_ENV("DM_VK_DLSS_DIRECT", 1) && dx == 0 && dy == 0 && dl == 0 && d->layers == 1 && d->samples == 1
+        && ow == (int)d->w && oh == (int)d->h && (d->usage & VK_IMAGE_USAGE_STORAGE_BIT)
+        && d->f.vk == VK_FORMAT_R16G16B16A16_SFLOAT) {
+        dview = vka_view(d, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1, NULL);
+    }
+    if (!dview && !blit_dst_ok(d)) return 0;
     VkImageView cv = src_view(s, sl, VK_IMAGE_ASPECT_COLOR_BIT, sfmt);
     if (!cv) { VRED_ONCE("DLSS stand-in: no sampled view of the input colour (VkFormat %d): the bilinear blit instead", s->f.vk); return 0; }
     float sharp = VKA_ENVF("DM_VK_DLSS_SHARP", 15); sharp = sharp < 0 ? 0 : sharp > 100 ? 100 : sharp; sharp /= 100;
@@ -238,7 +249,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
             rs->w = (uint32_t)iw; rs->h = (uint32_t)ih;
             D.liw = (uint32_t)iw; D.lih = (uint32_t)ih; D.low = (uint32_t)ow; D.loh = (uint32_t)oh;
             if (D.t.img) wimg_retire(&D.t);
-            if (!wimg_get(cb, &D.e, ow, oh) || !wimg_get(cb, &D.r, ow, oh)) return 0;
+            if (!wimg_get(cb, &D.e, ow, oh) || (!dview && !wimg_get(cb, &D.r, ow, oh))) return 0;
             vka_barrier(cb);
             // NGX MVLowRes (flags & 2): when 0 and the motion texture is larger than render size (e.g. UE4 Switch 2 1920x1080 motion with 960x540/800x450/640x360 colour),
             // clamp active motion viewport to output size (ow x oh) + subrect base so dynamic-res drops (1600x900 / 1280x720 inside a 1920x1080 texture) never sample stale border motion vectors
@@ -293,7 +304,7 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     if (mode == 2) {
         for (int r = 0; r < GSR_RSLOTS; r++) if (D.rs[r].ycc.img) { wimg_retire(&D.rs[r].ycc); wimg_retire(&D.rs[r].mdc); for (int k = 0; k < 2; k++) { wimg_retire(&D.rs[r].mda[k]); wimg_retire(&D.rs[r].luma[k]); } D.rs[r].w = D.rs[r].h = 0; D.rs[r].use = 0; }
         for (int k = 0; k < 2; k++) if (D.h[k].img) wimg_retire(&D.h[k]);
-        if (!wimg_get(cb, &D.t, iw, ih) || !wimg_get(cb, &D.e, ow, oh) || !wimg_get(cb, &D.r, ow, oh)) return 0;
+        if (!wimg_get(cb, &D.t, iw, ih) || !wimg_get(cb, &D.e, ow, oh) || (!dview && !wimg_get(cb, &D.r, ow, oh))) return 0;
         vka_barrier(cb);
         float un = (float)VKA_ENV_OPT("DM_VK_UPSCALE_DEBUG", "unjitter", 1);
         if (D.lmode != 2 || D.lsig[8] != un || D.lsig[7] != sharp || D.lsig[1] != jsx || D.lsig[2] != jsy) { D.lsig[8] = un; D.lsig[7] = sharp; D.lsig[1] = jsx; D.lsig[2] = jsy;
@@ -311,11 +322,17 @@ int vka_dlss_run(VkCommandBuffer cb, const p_dlss *o, int mode, vka_img *s, uint
     {   // RCAS on the scene colour (tonemapped), the tonemap undone, sRGB-encoded for an sRGB output
         float rcas_sharp = (mode == 3) ? (sharp * 2.5f > 1.0f ? 1.0f : sharp * 2.5f) : sharp;
         struct { uint32_t con0[4]; int32_t size[2], itm, enc; int32_t pad[24]; } pr = {{fbits(rcas_sharp), 0, 0, 0}, {ow, oh}, 1, enc, {0}};
-        VkImageView in[4] = {D.e.view}; VkSampler sm[4] = {D.ns}; dpass(cb, P_RCAS, in, sm, D.r.view, VK_NULL_HANDLE, &pr, ow, oh, 1);
+        VkImageView in[4] = {D.e.view}; VkSampler sm[4] = {D.ns};
+        if (dview) {
+            dpass(cb, P_RCAS, in, sm, dview, VK_NULL_HANDLE, &pr, ow, oh, 2);
+        } else {
+            dpass(cb, P_RCAS, in, sm, D.r.view, VK_NULL_HANDLE, &pr, ow, oh, 1);
+            VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + ow, dy + oh, 1}}};
+            vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
+            vka_barrier_stages(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+        }
     }
-    VkImageBlit bl = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ow, oh, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, dl, 0, 1}, {{dx, dy, 0}, {dx + ow, dy + oh, 1}}};
-    vk.vkCmdBlitImage(cb, D.r.img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl, VK_FILTER_NEAREST);
-    vka_barrier(cb);
+    vka_dyn_invalidate();
     vka_dlss_note_frame();
     D.lmode = mode; D.n++;
     if (D.n == 1 || (!(D.n & (D.n - 1)) && D.n <= 4096) || D.n % 18000 == 0)

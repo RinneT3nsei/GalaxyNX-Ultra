@@ -112,6 +112,14 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
         if (b != (tex ? d->b.tex_base : d->b.samp_base) && VKA_ENV("DM_VK_SAMP_LOG", 0)) { static _Atomic int n_; if (atomic_fetch_add(&n_, 1) < 40) VLOG("%s pool bound at replay: base %d (was %d)", tex ? "texture" : "sampler", b, tex ? d->b.tex_base : d->b.samp_base); }   // PEANUTS: DM_VK_SAMP_LOG: the first 40 changes of the bound pools
         if (tex) d->b.tex_base = b, d->b.tex_first = lo; else d->b.samp_base = b, d->b.samp_first = lo; break; }   // PEANUTS(upstream-candidate)
     case OP_BIND_PROGRAM: { const p_bind_program *b = a;
+        if (b->prog && b->prog->serial) {
+            uint64_t sr = b->prog->serial;
+            unsigned m = (unsigned)b->stages;
+            int same = !(m & 0x20) || (d->cprog && d->cprog->serial == sr);
+            for (int st = 0; st < VKA_NSTAGE && same; st++)
+                if (st != 5 && (m >> st & 1) && (!d->bst[st] || d->bst[st]->serial != sr)) same = 0;
+            if (same) break;
+        }
         const prog_t *bp = own_prog(d, b->prog);   // the queue's own copy: the record's is in the game's command memory, the binding lasts into later submissions
         if (b->stages & 0x20) d->cprog = bp;
         unsigned m = (unsigned)b->stages;
@@ -1583,11 +1591,11 @@ static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptor
     // One memo ring per segment kind: c0, c2 and the push bank. Any other driver bank (an all-zero c17-style read of DMSH_DRV_SIZE bytes) takes the fill below: sharing
     // the push bank's slot, an all-zero push block matched it and the 0x100-byte span was bound with a 0xA00-byte range (other draws' scratch, or past the buffer)
     int bi_ = bank == 0 ? 0 : bank == 2 ? 1 : bank == DMSH_PUSH_BANK ? 2 : -1;
-    if (g_drv_memo && bi_ >= 0 && st != 5 && sz <= DMSH_DRV_SIZE) {
+    if (g_drv_memo && bi_ >= 0 && !(st == 5 && bi_ == 0 && c0) && sz <= DMSH_DRV_SIZE) {
         static uint8_t tmp[DMSH_DRV_SIZE];
         __typeof__(g_dm[0][0]) *g = &g_dm[st][bi_];
         uint64_t key[3]; drv_key(d, st, bi_, pool, key);
-        if (g_drv_stamp) {
+        if (g_drv_stamp && !(st == 5 && bi_ == 0)) {   // direct compute c0 depends on d->b.ubo[5], which has no stamp: always fill + hash + compare
             for (int n = 0; n < DM_SLOTS; n++) {
                 dm_ent *m = &g->e[(g->next - 1 - n) & (DM_SLOTS - 1)];
                 if (m->valid && m->sz == sz && m->k[0] == key[0] && m->k[1] == key[1] && m->k[2] == key[2]) {
@@ -3422,7 +3430,17 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             sh[0] = memu_e->vs; sh[6] = sh[7] = NULL; mesh = 0;
         }
     } else {
-        for (int st = 0; st < 5; st++) if (!resolve(d->bst[st], st, &sh[st], &bad)) SKIP("draw skipped: no shader library");
+        const prog_t *lp = NULL; vka_progsh lps;
+        for (int st = 0; st < 5; st++) {
+            const prog_t *bp = d->bst[st];
+            if (!bp) continue;
+            if (bp != lp) {
+                if (!prog_ps(bp, &lps)) SKIP("draw skipped: no shader library");
+                lp = bp;
+            }
+            if (lps.bad & (1u << st | VKA_BAD_MISSING)) bad |= 1u << st;
+            else sh[st] = lps.sh[st];
+        }
         if (bad) { g_skipped++; g_skip_dev[VKS_SHADER]++; return; }   // a refused or missing shader (logged when it was made)
         if (!sh[0]) SKIP("draw with no vertex shader bound: skipped");
         if (sh[1] && (sh[1]->e->flags & DMSH_VK_F_MESH_PRIM)) SKIP("pixel shader %016llx reads per-primitive mesh outputs and is drawn with a vertex shader: skipped", (unsigned long long)sh[1]->key);
@@ -4448,7 +4466,16 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         g_dispatches++;
         return;
     }
-    vka_layout lay; if (!vka_layout_of(sh, 1, &lay)) SKIP("dispatch skipped: no pipeline layout");
+    static struct { vka_shader *cs; vka_layout lay; } g_cslay[8]; static uint8_t g_cslay_next;
+    vka_layout lay; int lay_hit = 0;
+    for (int i = 0; i < 8; i++) {
+        const __typeof__(g_cslay[0]) *e = &g_cslay[(g_cslay_next - 1 - i) & 7];
+        if (e->cs == sh[5]) { lay = e->lay; lay_hit = 1; break; }
+    }
+    if (!lay_hit) {
+        if (!vka_layout_of(sh, 1, &lay)) SKIP("dispatch skipped: no pipeline layout");
+        g_cslay[g_cslay_next++ & 7] = (__typeof__(g_cslay[0])){sh[5], lay};
+    }
     VkPipeline p = vka_cs_pipeline_frame(sh[5], &lay);   // (VK_NULL_HANDLE while being made in the background, DM_VK_CS_ASYNC: the dispatch skipped)
     if (vka_nan_on()) vka_tex_watch_dispatch(sh[5]->key);
     if (!p) { g_skipped++; if (vka_pso_last_pending()) g_skip_warm++; else g_skip_dev[VKS_PIPELINE]++; return; }   // PEANUTS: g_skip_warm
@@ -4562,7 +4589,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
         tbuf_img_make(g_wk.r[5][i].tid, g_wk.r[5][i].dim, 0);   // buffer textures read as images: their copies (vka_tbuf.c; no pass is open)   // PEANUTS: tbuf_img_make (upstream: vka_tbuf_refresh when vka_tbuf_pending)
     vka_tbuf_batch_end(g_cb);
     cs_img_alias_prep(sh[5]);   // PEANUTS: cross-format compute storage image alias copy
-    { g_tbuf_disp = 1; int ok = bind_sets(d, sh, &lay, VK_PIPELINE_BIND_POINT_COMPUTE, &c0); g_tbuf_disp = 0; g_csa_n = 0; tbuf_gcopy_end(); if (V.fb_loop) vka_tex_fb_loop_take();   // PEANUTS: + the barrier after the texel buffer copies the GPU makes for this dispatch (tbuf_view), whether it is recorded or not
+    { g_tbuf_disp = 1; int ok = bind_sets(d, sh, &lay, VK_PIPELINE_BIND_POINT_COMPUTE, dp->ind ? &c0 : NULL); g_tbuf_disp = 0; g_csa_n = 0; tbuf_gcopy_end(); if (V.fb_loop) vka_tex_fb_loop_take();   // PEANUTS: + the barrier after the texel buffer copies the GPU makes for this dispatch (tbuf_view), whether it is recorded or not
       if (!ok) { g_skipped++; return; } }
     if (dp->ind && c0.buf) {   // the group counts the GPU wrote, into c0's dispatch words before the dispatch reads them (nvn_mtl.m g_c0_dim_buf); NVN2 reads them at c0 + 4 too
         vka_disp_settle(g_cb);   // (a copy: after the dispatches before it, as before; "Dispatch order")

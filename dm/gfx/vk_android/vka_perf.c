@@ -266,13 +266,18 @@ int vka_thermal_status_cached(void) {
             eff = -1;
         } else {
             int prev = atomic_load_explicit(&cached, memory_order_relaxed);
+            int gpu_trig = VKA_ENV("DM_VK_GPU_FLOOR_THERMAL_GPU", 70);
+            if (gpu_trig < 30) gpu_trig = 30;
+            if (gpu_trig > 95) gpu_trig = 95;
+            int gpu_hyst = gpu_trig + 10;
+            if (gpu_hyst > 95) gpu_hyst = 95;
             eff = s >= 0 ? s : 0;
-            if (eff < 2 && ((hr_ok && hr >= 0.90f) || (cpu_pct >= 0 && cpu_pct < 70) || (gpu_pct >= 0 && gpu_pct < 85))) {
+            if (eff < 2 && ((hr_ok && hr >= 0.90f) || (cpu_pct >= 0 && cpu_pct < 70) || (gpu_pct >= 0 && gpu_pct < gpu_trig))) {
                 eff = 2;
             } else if (prev >= 2 && eff < 2 &&
-                       ((hr_ok && hr >= 0.80f) || (cpu_pct >= 0 && cpu_pct < 78) || (gpu_pct >= 0 && gpu_pct < 92))) {
+                       ((hr_ok && hr >= 0.80f) || (cpu_pct >= 0 && cpu_pct < 78) || (gpu_pct >= 0 && gpu_pct < gpu_hyst))) {
                 eff = 2;
-            } else if (eff < 1 && ((hr_ok && hr >= 0.80f) || (cpu_pct >= 0 && cpu_pct < 85) || (gpu_pct >= 0 && gpu_pct < 95))) {
+            } else if (eff < 1 && ((hr_ok && hr >= 0.80f) || (cpu_pct >= 0 && cpu_pct < 85) || (gpu_pct >= 0 && gpu_pct < 85))) {
                 eff = 1;
             }
             if (eff >= 2 && eff > s && prev < 2) {

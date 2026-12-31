@@ -2896,17 +2896,39 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderMod
       if (!prewarm && !over && (umask | smask | fmask) && !r) cs_note(cs, umask, smask, fmask, h4mask, h2mask);
       if (!prewarm && !r && ms_ > 1000) vka_pso_save(2); }
 }
+enum { CS_CACHE_N = 8 };
+typedef struct { vka_shader *cs; VkPipelineLayout lay; uint64_t um, sm, fm, h4, h2; VkPipeline p; } cs_cent;
+static cs_cent g_cs_rc[CS_CACHE_N]; static uint8_t g_cs_rc_next;
+static inline VkPipeline cs_rc_get(vka_shader *cs, VkPipelineLayout lay, uint64_t um, uint64_t sm, uint64_t fm, uint64_t h4, uint64_t h2) {
+    for (int n = 0; n < CS_CACHE_N; n++) {
+        const cs_cent *e = &g_cs_rc[(g_cs_rc_next - 1 - n) & (CS_CACHE_N - 1)];
+        if (e->p && e->cs == cs && e->lay == lay && e->um == um && e->sm == sm && e->fm == fm && e->h4 == h4 && e->h2 == h2) {
+            g_last_pending = 0; return e->p;
+        }
+    }
+    return VK_NULL_HANDLE;
+}
+static inline void cs_rc_put(vka_shader *cs, VkPipelineLayout lay, uint64_t um, uint64_t sm, uint64_t fm, uint64_t h4, uint64_t h2, VkPipeline p) {
+    if (!p) return;
+    g_cs_rc[g_cs_rc_next++ & (CS_CACHE_N - 1)] = (cs_cent){cs, lay, um, sm, fm, h4, h2, p};
+}
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay) { int made; return cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 0); }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay) {   // PEANUTS: g_last_pending, from the skips cs_obtain counted for this dispatch
+    VkPipeline cached = cs_rc_get(cs, lay->layout, 0, 0, 0, 0, 0);
+    if (cached) return cached;
     int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
     VkPipeline p = cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     g_last_pending = !p && atomic_load_explicit(&g_as_skips, memory_order_relaxed) != s0;
+    cs_rc_put(cs, lay->layout, 0, 0, 0, 0, 0, p);
     return p;
 }
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask) {   // PEANUTS: a dispatch's (frame 1): g_last_pending as vka_cs_pipeline_frame
+    VkPipeline cached = cs_rc_get(cs, lay->layout, umask, smask, fmask, h4mask, h2mask);
+    if (cached) return cached;
     int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
     VkPipeline p = cs_obtain(cs, lay, 0, &made, umask, smask, fmask, h4mask, h2mask, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     g_last_pending = !p && atomic_load_explicit(&g_as_skips, memory_order_relaxed) != s0;
+    cs_rc_put(cs, lay->layout, umask, smask, fmask, h4mask, h2mask, p);
     return p;
 }
 #endif
