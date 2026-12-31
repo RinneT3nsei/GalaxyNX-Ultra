@@ -1,6 +1,13 @@
 # Hogwarts Legacy — Nintendo Switch 2 Edition (`04009570209F8000`)
 
-Experimental **GalaxyNX Ultra** Switch 2 (Ounce) bring-up profile generated from on-device Dump Survey on Samsung Galaxy S24 Ultra (`SM-S928B`, Snapdragon 8 Gen 3, Adreno 750, 12 GB RAM).
+**GalaxyNX Ultra** Switch 2 (Ounce) **profile v1** (kit notes `1.1.0`) for Samsung Galaxy S24 Ultra (`SM-S928B`, Snapdragon 8 Gen 3, Adreno 750, 12 GB RAM).
+
+## Profile v1 (Switch 1 Parity)
+Runtime settings in `game.tsv` are aligned with the Switch 1 Hogwarts Legacy profile (`0100F7E00C70E000`):
+- `app_pool 0xCD500000`, `sys_resource 0x1000000`, `mem_reserve 0x1028000000`, `mem_alias 0x1000000000`, `mem_stack 0x10000000`
+- `tbuf_copy off`, `baseline` omitted (`0`), `fps_limit_present 1`, `fps_owned_default 1`, `screen_mode low_ram`, `local_play 0`, `pad_layout full`
+- Switch 2-specific `option` rows (`DM_VK_TEX_TRACK_TILED_OFF`, `DM_VK_NO_OCCLUSION`, `DM_VK_TEX_SOFT`) removed.
+- `build v0` / `package v0` / `android_builds v0` remain `v0` because `0` is the Nintendo Switch CNMT base content version matched against the `.nup` dump (`dlss_standin 1` stays enabled so Game Hub can switch `OP_DLSS` stand-in modes).
 
 ## Build & Container
 - **Container:** `NUP1` (24.60 GB raw, base `v0` + pre-order add-on `04009570209F9001`)

@@ -1,6 +1,6 @@
-# Game profile of Hogwarts Legacy (Nintendo Switch 2 Edition, base v0 = 1.0.0)
+# Game profile of Hogwarts Legacy (Nintendo Switch 2 Edition, base v0 = 1.0.8, profile v1)
 # Format: see dm/games/README.md
-# GalaxyNX Ultra S24U experimental Switch 2 bring-up profile from on-device Dump Survey (04009570209F8000).
+# GalaxyNX Ultra S24U Switch 2 profile v1: aligned 100% with Hogwarts Legacy Switch 1 (0100F7E00C70E000) runtime settings.
 # Avalanche Software / Warner Bros. Games, Unreal Engine 4.27 (Switch 2 / Ounce), NVN2 / Ampere sm_86, DLSS -> FSR3/GSR2 stand-in, Wwise sound, Bink 2 1080p movies (.bk2).
 
 # ---- Identity ----
@@ -29,13 +29,12 @@ romfs_marker	Phoenix/Content/Paks/pakchunk0-Switch.pak
 zip_store	.bk2:.pak:.ucas:.utoc:.metallib
 
 # ---- Memory ----
-# 64 GB virtual alias region for UE4 engine reservation + 768 KiB NPDM sys_resource (0xc0000)
+# Aligned with Switch 1 Hogwarts Legacy (0100F7E00C70E000)
 mem_reserve	0x1028000000
 mem_alias	0x1000000000
 mem_stack	0x10000000
-# S24U (12 GB RAM): 6 GB Switch 2 guest pool prevents UE4 Switch 2 OOM past 3.21 GB while keeping headroom for Vulkan + Android
-app_pool	0x180000000
-sys_resource	0xc0000
+app_pool	0xCD500000
+sys_resource	0x1000000
 
 # ---- Input ----
 pad_layout	full
@@ -44,14 +43,8 @@ pad_layout	full
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
 shader_note	Hogwarts Legacy Switch 2 shaders (self_split on-device bring-up)
 
-# S24U: keep DM_VK_TBUF_COPY=1 + DM_VK_TBUF_STATIC=1 (default) so static UE4 skinning buffers run zero-copy while dynamic per-frame light/morph/particle buffers stay snapshotted without tearing
-# S24U: default-gate epoch 3 enables DM_VK_IMG_DEAD, DM_VK_TEX_LINGER_FRESH, DM_VK_REUP_SAME, DM_VK_UB_INC, DM_VK_IMG_GPU_ONCE, DM_VK_IMG_DECL_REMAKE
-baseline	3
-# S24U: match Switch 1 Hogwarts Legacy (0100F7E00C70E000) frame-rate contract: Game owned holds native 30 fps interval=2 without 60 Hz acquire thrashing; choosing 30/40/45/60 fps in Game Hub switches to DM_PRESENT_INTERVAL=display automatically via fps_limit_present
+# Aligned with Switch 1 Hogwarts Legacy (0100F7E00C70E000): Game owned holds native 30 fps interval=2 until player picks a cap
 fps_limit_present	1
 fps_owned_default	1
-
-# S24U: per-game Switch 2 performance toggles (visible in Game Hub -> Graphics & FPS)
-option	DM_VK_TEX_TRACK_TILED_OFF	Fast texture streaming (experimental)	Skips mprotect write-tracking on tiled/BC and buffer textures (warning: breaks UE4 streamed textures on Hogwarts Legacy; leave off, adaptive false-sharing retirement runs automatically). Restart to apply.	restart
-option	DM_VK_NO_OCCLUSION	Disable GPU occlusion queries	Skips GPU occlusion queries (warning: increases draw count behind walls in Hogwarts Castle; leave off unless testing). Restart to apply.	restart
-option	DM_VK_TEX_SOFT	Soft textures (VRAM saver)	Drops the finest mip level of large 2K/4K compressed textures to save VRAM (reduces texture sharpness). Restart to apply.	restart
+# Aligned with Switch 1 Hogwarts Legacy (0100F7E00C70E000): view aligned read-only texel buffers in place (DM_VK_TBUF_COPY overrides)
+tbuf_copy	off
