@@ -1526,6 +1526,32 @@ public final class PackService extends Service {
             String lv = "v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/" + dev.peanuts.build.ShaderUpgrade.LIB;
             int n = dev.peanuts.build.CheckDue.copyMarker(new File(j.shaderCache(), lv), new File(pack, "shaders/" + lv));
             if (n > 0) stepLog(j, "pack: the shaders' unchecked marker (" + n + " library id" + (n == 1 ? "" : "s") + ") is in the build beside them until their full check passes");
+            if (isSelfSplitProfile(j)) {
+                File sp = new File(split, "shader_pairs.tsv"), pp = new File(split, "pso_pairs.tsv");
+                if (sp.isFile() || pp.isFile()) {
+                    byte[] pairsBytes = null;
+                    try (java.io.InputStream si = sp.isFile() ? new java.io.FileInputStream(sp) : null;
+                         java.io.InputStream pi = pp.isFile() ? new java.io.FileInputStream(pp) : null) {
+                        pairsBytes = dev.peanuts.build.ProfilePairs.of(si, pi);
+                    } catch (IOException e) {
+                        stepLog(j, "pack: self_split.pairs not written: " + e.getMessage());
+                    }
+                    if (pairsBytes != null && pairsBytes.length > 0) {
+                        File dst = new File(pack, "self_split.pairs"), tmp = new File(pack, "self_split.pairs.tmp");
+                        try {
+                            Files.write(tmp.toPath(), pairsBytes);
+                            if (tmp.renameTo(dst) || (dst.delete() && tmp.renameTo(dst))) {
+                                stepLog(j, "pack: wrote self_split.pairs (" + (pairsBytes.length / 16) + " pairs for driver shader prep)");
+                            } else {
+                                tmp.delete();
+                            }
+                        } catch (IOException e) {
+                            tmp.delete();
+                            stepLog(j, "pack: self_split.pairs write failed: " + e.getMessage());
+                        }
+                    }
+                }
+            }
         }
         if (s.equals("split")) {
             Outputs.finish(split);   // every output synced, then the marker: a reboot after the step is recorded done cannot leave cut tables accepted in split/

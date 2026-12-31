@@ -149,7 +149,13 @@ public final class GenericProfile {
                 return null;   // a damaged kit in the cache: the game starts without the preparing list (its next build downloads the kit again)
             }
         }
-        if (installed > 0 && dest.isFile() && dest.lastModified() == installed) return dest;
+        if (installed > 0 && dest.isFile() && dest.lastModified() == installed) {
+            if (dest.length() == 0 && packDir != null) {
+                File selfPairs = new File(packDir, "self_split.pairs");
+                if (selfPairs.isFile() && selfPairs.length() > 0) return selfPairs;
+            }
+            return dest;
+        }
         byte[] bytes;
         try (AssetFileDescriptor fd = c.getAssets().openFd(TOOLS); FileInputStream in = fd.createInputStream()) {
             bytes = ProfilePairs.fromZip(in.getChannel(), fd.getStartOffset(), fd.getLength(), titleId);
@@ -158,8 +164,16 @@ public final class GenericProfile {
             try (InputStream in = c.getAssets().open(TOOLS)) {
                 bytes = ProfilePairs.fromStream(in, titleId);
             } catch (FileNotFoundException none) {
+                if (packDir != null) {
+                    File selfPairs = new File(packDir, "self_split.pairs");
+                    if (selfPairs.isFile() && selfPairs.length() > 0) return selfPairs;
+                }
                 return null;
             }
+        }
+        if (bytes.length == 0 && packDir != null) {
+            File selfPairs = new File(packDir, "self_split.pairs");
+            if (selfPairs.isFile() && selfPairs.length() > 0) return selfPairs;
         }
         return install(new ByteArrayInputStream(bytes), dest, installed);
     }

@@ -87,7 +87,7 @@ def begin(profile_map, mains, resume=None):
     global _RUN
     clear()
     if argv() is None: return False
-    if not os.path.isfile(profile_map):
+    if not os.path.isfile(profile_map) and not os.environ.get('DM_SELF_SPLIT_DIR'):
         print(f'split: the profile has no shader_map.tsv to check the ooz decoder against: Oodle streams go to the game\'s own decoder', flush=True)
         os.environ['DM_SPLIT_DECODER_OFF'] = '1'; return False
     rf = _refused_file()

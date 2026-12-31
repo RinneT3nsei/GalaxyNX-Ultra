@@ -4,7 +4,7 @@
 
 ## Profile v1 (Switch 1 Parity)
 Runtime settings in `game.tsv` are aligned with the Switch 1 Hogwarts Legacy profile (`0100F7E00C70E000`):
-- `app_pool 0xCD500000`, `sys_resource 0x1000000`, `mem_reserve 0x1028000000`, `mem_alias 0x1000000000`, `mem_stack 0x10000000`
+- `app_pool 0x180000000` (6 GB required by Switch 2 UE4 past 3.21 GB after character creation), `sys_resource 0x1000000`, `mem_reserve 0x1028000000`, `mem_alias 0x1000000000`, `mem_stack 0x10000000`
 - `tbuf_copy off`, `baseline` omitted (`0`), `fps_limit_present 1`, `fps_owned_default 1`, `screen_mode low_ram`, `local_play 0`, `pad_layout full`
 - Switch 2-specific `option` rows (`DM_VK_TEX_TRACK_TILED_OFF`, `DM_VK_NO_OCCLUSION`, `DM_VK_TEX_SOFT`) removed.
 - `build v0` / `package v0` / `android_builds v0` remain `v0` because `0` is the Nintendo Switch CNMT base content version matched against the `.nup` dump (`dlss_standin 1` stays enabled so Game Hub can switch `OP_DLSS` stand-in modes).

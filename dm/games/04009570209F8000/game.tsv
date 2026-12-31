@@ -29,11 +29,11 @@ romfs_marker	Phoenix/Content/Paks/pakchunk0-Switch.pak
 zip_store	.bk2:.pak:.ucas:.utoc:.metallib
 
 # ---- Memory ----
-# Aligned with Switch 1 Hogwarts Legacy (0100F7E00C70E000)
+# S24U: 6 GB guest pool prevents Switch 2 UE4 OOM past 3.21 GB after character creation; other memory settings match Switch 1
 mem_reserve	0x1028000000
 mem_alias	0x1000000000
 mem_stack	0x10000000
-app_pool	0xCD500000
+app_pool	0x180000000
 sys_resource	0x1000000
 
 # ---- Input ----

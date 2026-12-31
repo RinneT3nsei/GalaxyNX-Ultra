@@ -2037,6 +2037,9 @@ static void pcl_open(void) {
     // DM_VK_PSO_PREP_LIB=2 (all VS + all FS paired 1-to-1, prewarming 100% of graphics shaders directly from dmsh_vk.lib).
     int prep_lib = VKA_ENV("DM_VK_PSO_PREP_LIB", 0);
     size_t pn = 0; uint8_t *pd = (prep_full() && prep_lib <= 0) ? pl_slurp(getenv("DM_PROFILE_PAIRS"), &pn) : NULL;
+    // GalaxyNX S24U: on-device self_split NVN2 packs built before self_split.pairs existed have no DM_PROFILE_PAIRS;
+    // fall back to VS cover mode (DM_VK_PSO_PREP_LIB=1) so first-time driver shader preparation still runs once per driver.
+    if (prep_lib == 0 && prep_full() && pn == 0 && vka_nvn2()) prep_lib = 1;
     // and the profile's program list (DM_PROFILE_PROGRAMS: dm/games/<id>/vk_programs.bin, PNTPGRP3 16-byte header + 144-byte records or legacy 64-byte records): the
     // programs the game sets that its files do not pair, and the states its draws asked for; after the pairs, as one list
     size_t qn = 0; uint8_t *qd = prep_full() ? pl_slurp(getenv("DM_PROFILE_PROGRAMS"), &qn) : NULL; size_t nq = plearn_parse(qd, qn, NULL, 0, NULL);
