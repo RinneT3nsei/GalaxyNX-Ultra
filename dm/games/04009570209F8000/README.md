@@ -1,6 +1,6 @@
 # Hogwarts Legacy — Nintendo Switch 2 Edition (`04009570209F8000`)
 
-**GalaxyNX Ultra** Switch 2 (Ounce) **profile v1** (kit notes `1.1.0`) for Samsung Galaxy S24 Ultra (`SM-S928B`, Snapdragon 8 Gen 3, Adreno 750, 12 GB RAM).
+**GalaxyNX Ultra** Switch 2 (Ounce) **profile v1** (kit notes `1.0.1`) for Samsung Galaxy S24 Ultra (`SM-S928B`, Snapdragon 8 Gen 3, Adreno 750, 12 GB RAM).
 
 ## Profile v1 (Switch 1 Parity)
 Runtime settings in `game.tsv` are aligned with the Switch 1 Hogwarts Legacy profile (`0100F7E00C70E000`):

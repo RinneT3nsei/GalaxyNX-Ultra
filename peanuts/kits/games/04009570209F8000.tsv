@@ -1,5 +1,5 @@
 # kit notes	format 1
-version	1.1.0	2026-12-31	0.2.2
+version	1.0.1	2026-12-31	0.2.2
 changed	Profile v1: aligned with Switch 1 Hogwarts Legacy (0100F7E00C70E000) settings (tbuf_copy off, app_pool 0xCD500000, sys_resource 0x1000000, baseline 0, Switch 2-specific options removed).	RinneT3nsei
 version	1.0.0	2026-12-28	0.2.2	0000000000000000000000000000000000000000000000000000000000000001
 new	Experimental Switch 2 bring-up profile for Samsung Galaxy S24 Ultra with on-device shader discovery.	RinneT3nsei
