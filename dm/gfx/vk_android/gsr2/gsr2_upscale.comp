@@ -28,7 +28,8 @@ float FastLanczos(float base) { float y = base - 1.0f; float y2 = y * y; float y
 // 4x4 Catmull-Rom fetch of the history colour (motion clarity: the bilinear re-sample blurs moving content a little more every frame), clamped to the 2x2 bilinear
 // footprint's min / max so it cannot ring; the W channel stays bilinear
 vec3 HCR(vec2 uv) {
-    ivec2 hs = ivec2(params.outputSize) - 1; vec2 p = uv * params.outputSize - 0.5; vec2 f = floor(p); vec2 t = p - f; ivec2 b = ivec2(f);
+    ivec2 hsz = textureSize(PrevHistoryOutput, 0);
+    ivec2 hs = hsz - 1; vec2 p = uv * vec2(hsz) - 0.5; vec2 f = floor(p); vec2 t = p - f; ivec2 b = ivec2(f);
     vec2 w0 = ((-0.5 * t + 1.0) * t - 0.5) * t, w1 = (1.5 * t - 2.5) * t * t + 1.0, w2 = ((-1.5 * t + 2.0) * t + 0.5) * t, w3 = (0.5 * t - 0.5) * t * t;
     vec3 acc = vec3(0.0), mn = vec3(1e30), mx = vec3(-1e30);
     for (int j = 0; j < 4; j++) {
