@@ -451,7 +451,7 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('trk_add(', vka_tex_c)
         vka_exec_c = (REPO / 'dm/gfx/vk_android/vka_exec.c').read_text(encoding='utf-8')
         self.assertIn('VK_FORMAT_X8_D24_UNORM_PACK32', vka_exec_c)
-        self.assertIn('mrt >= 3 && cp < 600', vka_exec_c)
+        self.assertIn('mrt >= 3 && cp < 1200', vka_exec_c)
         self.assertIn('buf_copy(s_, d, n); vka_barrier_stages(', vka_exec_c)
         self.assertIn('vka_mesh_on() && nvn_mesh_recorded()', vka_exec_c)
         self.assertNotIn('tbuf_copy\toff', hl_s2)
