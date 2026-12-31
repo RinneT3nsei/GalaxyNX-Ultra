@@ -367,19 +367,30 @@ final class NxMainBridge implements NxHostActions {
 
     private String profileDisplayVersion(String titleId, String packDir) {
         Profile p = Profile.of(titleId);
-        if (p != null && p.builds != null && !p.builds.isEmpty()) {
-            String first = p.builds.split(";", 2)[0].trim();
-            int sp = first.indexOf(' ');
-            String ver = sp > 0 ? first.substring(0, sp).trim() : first;
-            if (!ver.isEmpty() && !ver.contains("=")) return ver;
-        }
+        String packVer = null;
         if (packDir != null && !packDir.isEmpty()) {
             try {
                 Pack pk = Pack.read(new File(packDir));
-                if (pk.version != null && !pk.version.isEmpty()) return pk.version;
+                if (pk.version != null && !pk.version.isEmpty()) {
+                    packVer = pk.version;
+                    if (p != null) {
+                        try {
+                            String disp = p.display(Long.parseLong(packVer));
+                            if (disp != null && !disp.isEmpty()) return disp;
+                        } catch (NumberFormatException ignored) {}
+                    }
+                }
             } catch (Throwable ignored) {}
         }
-        return "";
+        if (p != null && p.builds != null && !p.builds.isEmpty()) {
+            String first = p.builds.split(";", 2)[0].trim();
+            String[] toks = first.split("\\s+");
+            for (String tok : toks) {
+                if (tok.startsWith("@") && tok.length() > 1) return tok.substring(1);
+            }
+            if (toks.length > 0 && !toks[0].isEmpty() && !toks[0].contains("=")) return toks[0];
+        }
+        return packVer != null ? packVer : "";
     }
 
     private void persistCoverIfMissing(String titleId, Bitmap bmp) {
