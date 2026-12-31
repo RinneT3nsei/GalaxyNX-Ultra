@@ -685,19 +685,20 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
     //   cpu2-3: 2x Cortex-A720 (low-mid, ~2.96 GHz) — guest workers
     //   cpu4-6: 3x Cortex-A720 (high-mid, ~3.15 GHz) — guest main (0x1001), vk-enc, vk-present, vk-complete, vk-tlsig, vk-upload, vk-gate
     //   cpu7:   1x Cortex-X4   (prime, ~3.39 GHz) — vk-replay exclusively
-    static cpu_set_t fast, high_mid, mid, bg; static int ready;
+    static cpu_set_t fast, high_mid, mid, bg, prep; static int ready;
     if (!ready) {
         int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
         long top = 0, second = 0;
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k > top) top = k; }
         if (!top) return -1;   // no cpufreq: leave the scheduler alone
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k < top && k * 4 >= top * 3 && k > second) second = k; }
-        CPU_ZERO(&fast); CPU_ZERO(&high_mid); CPU_ZERO(&mid); CPU_ZERO(&bg);
+        CPU_ZERO(&fast); CPU_ZERO(&high_mid); CPU_ZERO(&mid); CPU_ZERO(&bg); CPU_ZERO(&prep);
         for (int c = 0; c < n; c++) {
             long k = cpu_max_khz(c);
-            if (k == top) CPU_SET(c, &fast);
+            if (k == top) { CPU_SET(c, &fast); CPU_SET(c, &prep); }
             else if (k * 4 >= top * 3) {
                 CPU_SET(c, &mid);
+                CPU_SET(c, &prep);
                 if (second > 0 && k == second) CPU_SET(c, &high_mid);
             } else {
                 CPU_SET(c, &bg);
@@ -706,6 +707,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         if (!CPU_COUNT(&mid)) mid = fast;
         if (!CPU_COUNT(&high_mid)) high_mid = mid;
         if (!CPU_COUNT(&bg)) bg = mid;
+        if (!CPU_COUNT(&prep)) prep = fast;
         ready = 1;
         fprintf(stderr, "[nxlaunch] thread placement (S24U 4-cluster): vk-replay on %d prime core(s) at %ld MHz, guest main/vk-enc/vk-present on %d high-mid core(s) at %ld MHz, guest workers on %d perf core(s), bg/PSO on %d eff core(s)\n",
                 CPU_COUNT(&fast), top / 1000, CPU_COUNT(&high_mid), (second ? second : top) / 1000, CPU_COUNT(&mid), CPU_COUNT(&bg));
@@ -732,10 +734,10 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         name[strcspn(name, "\n")] = 0;
         int g = thread_group(name);
         if (!g) continue;
-        // During blocking startup prewarm (before guest entry), keep vk-prewarm / vk-psopre off little cores so cold driver prewarm runs ~3x faster on X4/A720.
-        if (g == 4 && nxhost_prewarm_startup_active && nxhost_prewarm_startup_active()
-                && (!strcmp(name, "vk-prewarm") || !strcmp(name, "vk-psopre"))) continue;
-        const cpu_set_t *to = g == 1 ? &replay : g == 3 ? &high_mid : g == 4 ? &bg : &mid;
+        // During blocking startup prewarm / shader parts prep (before guest entry), steer vk-prewarm / vk-psoprep* onto all big cores (X4 + A720) instead of little A520 cores (~3-4x faster).
+        int startup_prep = (g == 4 && nxhost_prewarm_startup_active && nxhost_prewarm_startup_active()
+                && (!strcmp(name, "vk-prewarm") || !strncmp(name, "vk-psoprep", 10)));
+        const cpu_set_t *to = startup_prep ? &prep : g == 1 ? &replay : g == 3 ? &high_mid : g == 4 ? &bg : &mid;
         if (isolate && g == 2 && !strncmp(name, "0x1001 ", sizeof("0x1001 ") - 1)) to = &main_core;
         cpu_set_t cur;
         if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;

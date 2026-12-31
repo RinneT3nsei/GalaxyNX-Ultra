@@ -407,7 +407,8 @@ int64_t nxhost_prewarm_progress(void) {
     return total <= 0 ? total : ((int64_t)total << 32) | (atomic_load(&g_sw_wait) ? atomic_load(&g_sw_hot_done) : atomic_load(&g_pw_processed));   // PEANUTS: g_sw_wait (Smoother next start)
 }
 __attribute__((visibility("default"))) int nxhost_prewarm_startup_active(void) {
-    return atomic_load_explicit(&g_pw_counting, memory_order_relaxed) != 0;
+    return atomic_load_explicit(&g_pw_counting, memory_order_relaxed) != 0
+        || atomic_load_explicit(&g_pp_busy, memory_order_relaxed) != 0;
 }
 
 void vka_gpl_line(char *out, size_t n);
@@ -907,6 +908,8 @@ static unsigned pre_probe(const VkGraphicsPipelineCreateInfo *ci0, const pstate 
 // PEANUTS begin: mode GPL_FETCH (the frame path): the shader parts from the maps or the driver's cache only (lib_make LM_FETCH), then the link; VK_NULL_HANDLE when
 // one of them would have to be compiled. GPL_SHADERS (prog_parts): only the shader parts, compiled into the driver's cache and destroyed; non-null when made
 enum { GPL_LINK, GPL_FETCH, GPL_SHADERS };
+static uint64_t g_prep_cover_fs;
+static _Atomic int g_prep_cover_fs_done;
 // PEANUTS end
 static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUTS: mode
     int how = mode == GPL_FETCH ? LM_FETCH : mode == GPL_SHADERS ? LM_DISCARD : LM_MAKE;   // PEANUTS: the shader parts' (the other parts are always made)
@@ -960,9 +963,15 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUT
             }
             return VK_NULL_HANDLE;
         }
-        VkGraphicsPipelineCreateInfo cf = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri0, .stageCount = fs ? 1 : 0, .pStages = fs, .pMultisampleState = &P->ms,
-                                           .pDepthStencilState = &P->ds, .pDynamicState = &dy[L_FS], .layout = P->ci.layout, .renderPass = rp};
-        if (!(part[nparts++] = lib_make(L_FS, &fk, sizeof fk, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, how))) return VK_NULL_HANDLE;   // PEANUTS: how
+        int skip_cover_fs = (mode == GPL_SHADERS && fs_key && fs_key == g_prep_cover_fs
+                             && P->ms.rasterizationSamples == VK_SAMPLE_COUNT_1_BIT
+                             && !P->ms.alphaToCoverageEnable && !fk.afunc
+                             && atomic_exchange(&g_prep_cover_fs_done, 1) != 0);
+        if (!skip_cover_fs) {
+            VkGraphicsPipelineCreateInfo cf = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri0, .stageCount = fs ? 1 : 0, .pStages = fs, .pMultisampleState = &P->ms,
+                                               .pDepthStencilState = &P->ds, .pDynamicState = &dy[L_FS], .layout = P->ci.layout, .renderPass = rp};
+            if (!(part[nparts++] = lib_make(L_FS, &fk, sizeof fk, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, how))) return VK_NULL_HANDLE;   // PEANUTS: how
+        }
     }
     if (mode == GPL_SHADERS) return GPL_YES;   // PEANUTS
     {   fokey key; memset(&key, 0, sizeof key);
@@ -2073,9 +2082,11 @@ static void pcl_open(void) {
     if (!lib_npairs && g_npairs < all_pairs) VLOG("shader parts: %zu of the profile's %zu pairs left out of the preparing step: vertex shaders paired only with %zu pixel-input cover shader(s) "
                                    "(vertex output padding, not programs the game draws; DM_VK_PSO_PREP_COVER=0)", all_pairs - g_npairs, all_pairs, ncps);
     g_pairs = g_npairs + nq + nm ? calloc(g_npairs + nq + nm, sizeof *g_pairs) : NULL; if (!g_pairs) g_npairs = nq = nm = 0;
+    g_prep_cover_fs = 0; atomic_store(&g_prep_cover_fs_done, 0);
     if (lib_npairs && g_pairs) {
         uint64_t cover_fs = prep_lib == 1 ? vka_shader_lib_simple_fs() : 0;
         if (!cover_fs) cover_fs = lib_fs[0];
+        if (prep_lib == 1) g_prep_cover_fs = cover_fs;
         for (size_t i = 0; i < lib_npairs; i++) {
             uint64_t vk_k = lib_vs[i % (size_t)lib_nvs];
             uint64_t fk_k = prep_lib == 2 ? lib_fs[i % (size_t)lib_nfs] : cover_fs;
@@ -2086,6 +2097,15 @@ static void pcl_open(void) {
         g_pairs_id = prep_lib == 2 ? fnv(lib_fs, (size_t)lib_nfs * sizeof *lib_fs, lh) : fnv(&cover_fs, sizeof cover_fs, lh);
     } else {
         for (size_t i = 0; i < g_npairs; i++) { memcpy(g_pairs[i].p.md[0], pd + 16 * i, 8); memcpy(g_pairs[i].p.md[1], pd + 16 * i + 8, 8); g_pairs[i].p.n = 2; g_pairs[i].p.samples = 1; }
+        if (pd && g_npairs >= 64) {
+            uint64_t c0 = 0;
+            for (int b = 0; b < 8; b++) c0 = (c0 << 8) | pd[8 + b];
+            if (c0) {
+                size_t same = 0;
+                for (size_t i = 0; i < g_npairs; i++) if (!memcmp(pd + 16 * i + 8, pd + 8, 8)) same++;
+                if (same * 10 >= g_npairs * 9) g_prep_cover_fs = c0;
+            }
+        }
         g_pairs_id = g_npairs ? fnv(pd, g_npairs * 16, 1469598103934665603ull) : 0;
     }
     free(lib_vs); free(lib_fs);
@@ -2335,7 +2355,8 @@ static void pp_prepare(void) {
     g_pp_total = (uint32_t)(g_npairs - g_pp_base_pairs) + (uint32_t)(g_nlearn - g_pp_base_learn);
     if (!g_pp_total) return;
     pg_open();
-    int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", 4); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;
+    int def_nt = (sysconf(_SC_NPROCESSORS_CONF) >= 8 && mem_avail_mb() >= 3072) ? 6 : 4;
+    int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", def_nt); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;
     uint64_t t0 = now_ns(), last = t0;
     VLOG("preparing shaders: the shader parts of %u programs (%u of the profile, %u set by the game in earlier runs) on %d threads, before the game starts", g_pp_total,
          (unsigned)(g_npairs - g_pp_base_pairs), (unsigned)(g_nlearn - g_pp_base_learn), nt);

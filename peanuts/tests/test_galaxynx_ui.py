@@ -513,6 +513,13 @@ class GalaxyNxUiTest(unittest.TestCase):
         self.assertIn('pickGamePsoPrep(', hub_j)
         self.assertIn('pickGamePsoPrep(', bridge_j)
 
+        # Fast startup driver shader prep: keep vk-psoprep* on big cores, dedup cover FS, scale threads
+        self.assertIn('g_pp_busy, memory_order_relaxed', pso_c)
+        self.assertIn('g_prep_cover_fs', pso_c)
+        self.assertIn('int def_nt =', pso_c)
+        self.assertIn('strncmp(name, "vk-psoprep", 10)', launch_c)
+        self.assertIn('startup_prep ? &prep', launch_c)
+
 
 if __name__ == '__main__':
     unittest.main()
